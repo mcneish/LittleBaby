@@ -9,6 +9,7 @@ It runs in your favorite program built on llama.cpp. It mostly says cute nonsens
 * v1.0 (383K params): one attention head that keeps track of the topic
 * v2.0 (623K params): adds a second head that notices when a sentence already has a verb, so it stops rambling
 * v2.1 (624K params): it now knows its name is LittleBaby
+* v3.0 (624K params): adds a third head that remembers who the sentence is about, so "the cats always" is followed by "like" and not "likes", maintaining number agreement
 
 
 To rebuild:

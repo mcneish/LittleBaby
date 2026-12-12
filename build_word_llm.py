@@ -15,6 +15,8 @@ How the network computes the next word
   * Attention head 2 finds the most recent verb or sentence start and reports
     "this sentence has a verb" (+1) or "no verb yet" (-1). With a verb, endings
     like "." get more likely and new verbs less likely; without one, the reverse.
+  * Attention head 3 finds the most recent subject-like word and reports
+    singular (+1) or plural (-1), so verbs agree: "the cat likes", "the cats like".
   * The feed-forward layer is all zeros (the format requires one; it does nothing).
 
 Usage:  .venv/bin/python build_word_llm.py
@@ -28,7 +30,7 @@ import numpy as np
 import gguf
 
 SRC = "littlebaby_english.txt"
-BASENAME, VERSION = "LittleBaby", "2.1"   # bump MAJOR for new network design, MINOR for lexicon/tuning
+BASENAME, VERSION = "LittleBaby", "3.0"   # bump MAJOR for new network design, MINOR for lexicon/tuning
 BOUNDARY = {"START", "PERIOD", "EXCL", "QMARK"}   # a capital letter comes next
 NEG = -30.0          # "never": a logit this low is effectively probability 0
 PAIR_FLOOR = -4.0    # a listed pair is allowed even if the grammar forbids it
@@ -45,7 +47,13 @@ VERB_STATE_GAIN = 0.5    # how strongly head 2 writes its +1/-1 answer
 VERB_STATE_NATS = 1.5    # how much that answer shifts word choice (log units)
 RECENCY_PAIR = 25        # RoPE pair: rotates 0.00075 rad/word, so ~2000 words fit in 90 degrees
 RECENCY_SLOPE = 6.0      # attention score lost per word of distance
-CANDIDATE_SCORE = 500.0  # head 2 ignores words that are neither verbs nor starts
+CANDIDATE_SCORE = 500.0  # heads 2 and 3 ignore words they are not looking for
+
+# Head 3: "is the most recent subject one thing (+1) or several (-1)?"
+SINGULAR = {"PRON_3S", "NOUN_SG", "NOUN_MASS", "NAME", "DET_A", "DET_AN", "DET_SG"}
+PLURAL = {"PRON_PL", "PRON_I", "NOUN_PL", "DET_PL"}     # "I" takes plural verb forms: I like
+NUMBER_STATE_GAIN = 0.5
+NUMBER_STATE_NATS = 3.0  # how hard verbs are pushed to agree (log units)
 
 
 # ------------------------------------------------------------------ parse
@@ -200,7 +208,7 @@ assert all(info["topic"] in (None, *topics) for info in words.values())
 
 dims = ["CONST"] + [f"class:{c}" for c in input_classes] + [f"pair:{p}" for p in pair_srcs] \
      + ["pair:-"] + [f"topic:{t}" for t in topics] + ["topic:-"] + [f"ctx:{t}" for t in topics] \
-     + ["verb_state"]
+     + ["verb_state", "number_state"]
 D = 64 * math.ceil(len(dims) / 64)
 N_HEAD = D // 64
 ix = {name: i for i, name in enumerate(dims)}
@@ -255,6 +263,21 @@ for i, t in enumerate(tokens):
     if t["word"] and words[t["word"]]["topic"] and t["mode"]:
         W[i, ix[f"ctx:{words[t['word']]['topic']}"]] = TOPIC_BONUS
 
+for i, t in enumerate(tokens):          # react to head 3's "one or several" answer
+    if not t["word"] or not t["mode"]:
+        continue
+    classes = words[t["word"]]["classes"]
+    # Only push the WRONG form down (by NUMBER_STATE_NATS); never boost the right
+    # one, so head 3 can't undo head 2's "this sentence already has a verb".
+    # The always-on CONST slot supplies the offset: logit change = half*(answer - 1).
+    half = NUMBER_STATE_NATS / 2
+    if any(c.endswith("_3S") or c == "BE_IS" for c in classes):        # likes, is
+        W[i, ix["number_state"]] = half / NUMBER_STATE_GAIN
+        W[i, ix["CONST"]] -= half
+    elif any(c in ("BE_ARE", "BE_WERE") for c in classes):            # are, were
+        W[i, ix["number_state"]] = -half / NUMBER_STATE_GAIN
+        W[i, ix["CONST"]] -= half
+
 for i, t in enumerate(tokens):          # react to head 2's "has a verb" answer
     if not t["word"] or not t["mode"]:
         continue
@@ -302,6 +325,19 @@ for c in input_classes:
         Wk[H2 + SLOT, ix[f"class:{c}"]] = base
         Wv[H2, ix[f"class:{c}"]] = signal
 Wo[ix["verb_state"], H2] = VERB_STATE_GAIN
+
+# Head 3 (rows 128..191): same recency trick as head 2, but it looks for the
+# most recent subject-like word and passes along singular (+1) or plural (-1).
+H3 = 128
+Wq[H3 + 2 * RECENCY_PAIR + 1, ix["CONST"]] = recency
+Wq[H3 + SLOT, ix["CONST"]] = base
+for c in input_classes:                 # sentence starts reset the answer to 0
+    signal = 1.0 if c in SINGULAR else -1.0 if c in PLURAL else 0.0
+    if signal or c in BOUNDARY:
+        Wk[H3 + 2 * RECENCY_PAIR, ix[f"class:{c}"]] = recency
+        Wk[H3 + SLOT, ix[f"class:{c}"]] = base
+        Wv[H3, ix[f"class:{c}"]] = signal
+Wo[ix["number_state"], H3] = NUMBER_STATE_GAIN
 N_FF = 64
 tensors = {
     "token_embd.weight": E,

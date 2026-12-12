@@ -1,0 +1,458 @@
+# tiny_english.txt
+# Everything the model "knows", written by hand by Claude from its own knowledge
+# of English. No corpus was collected and nothing was counted or trained.
+# build_word_llm.py turns this file into weights by direct calculation.
+#
+# Syntax
+#   @topics a b c        topic names (a word's topic steers replies toward the
+#                        subject of the conversation)
+#   @class NAME          words of one word type follow, one or more per line
+#   @topic NAME          topic for the following words in this section
+#   word*3               word is 3x as common as a plain entry
+#   @verbs KIND          lines of "base 3rd-person past -ing" verb forms;
+#                        KIND is VT (takes an object), VI (doesn't), VL (+ adjective)
+#   @alias NAME: A 2, B 1        shorthand for a weighted mix of word types
+#   @grammar  FROM [FROM..]: TO w, TO w ...   which word type follows which
+#   @pairs    word next bonus    specific word pairs, bonus in log units
+# The first word type a word appears under is how the model reads it.
+
+@topics animals food home people feelings nature school work travel time body play tech self greet
+
+# ------------------------------------------------------------ small words
+@class INTERJ
+@topic greet
+hello*3 hi*2 hey yes*2 no oh*2 wow okay*2 well sure thanks*2 please yeah
+
+@class PRON_I
+I*3
+
+@class PRON_PL
+you*3 we*2 they*2
+
+@class PRON_3S
+it*3 he she everyone everything someone something nothing
+
+@class PRON_OBJ
+me*2 you*2 it*2 him her us them everyone everything something
+
+@class DET_A
+a
+
+@class DET_AN
+an
+
+@class DET
+the*8 my*3 your*2 our their his her its no
+
+@class DET_SG
+this*2 that*2 every each another one
+
+@class DET_PL
+some*2 these those many all two three few both several four five
+
+@class BE_AM
+am
+@class BE_ARE
+are
+@class BE_IS
+is
+@class BE_WAS
+was
+@class BE_WERE
+were
+
+@class MODAL
+can*3 will*3 would could should might must
+
+@class DO_Q
+do does did
+
+@class NOT
+not*3 never
+
+@class TO
+to
+
+@class PREP
+in*3 on*2 at*2 with*2 for*2 of*2 from about under near by into over after before behind around without through
+
+@class CONJ
+and*5 but*2 or so
+
+@class SUB
+because when if while
+
+@class WH
+what*2 how*2 where why who
+
+@class ADV_DEG
+very*3 really*2 so quite too pretty super
+
+@class ADV_FREQ
+always never often sometimes usually also just still even
+
+@class ADV_END
+today*2 now*2 here there together again later outside tomorrow tonight soon away back home then much
+@topic time
+
+
+# ------------------------------------------------------------ describing words
+@class ADJ
+good*4 great*2 nice*2 new old big*2 small*2 little long short fun*2 best favorite
+important special different same real right last whole
+@topic feelings
+happy*3 sad glad tired hungry sleepy angry scared brave calm excited bored lonely
+proud kind friendly gentle shy curious silly funny lucky sorry worried
+@topic nature
+hot cold warm cool sunny rainy windy cloudy snowy wet dry bright dark wild green
+quiet beautiful
+@topic food
+sweet sour fresh delicious tasty yummy hot spicy juicy healthy
+@topic play
+red blue yellow orange purple pink black white brown golden loud fast slow
+amazing awesome wonderful cool
+@topic body
+strong weak sick tall
+@topic home
+clean dirty soft cozy safe
+@topic school
+smart clever easy hard difficult interesting
+@topic work
+busy rich poor ready
+@topic animals
+cute tiny huge fluffy
+@topic self
+digital
+
+# ------------------------------------------------------------ naming words
+@class NAME
+@topic self
+Tiny
+
+@class NOUN_SG
+lot course thing way*2 kind bit
+@topic animals
+cat*3 dog*3 bird fish horse cow pig sheep duck rabbit mouse lion tiger bear
+elephant monkey frog turtle snake owl fox wolf whale dolphin bee butterfly
+chicken puppy kitten pet animal
+@topic food
+apple banana orange cake cookie sandwich pizza egg carrot potato tomato pie
+burger salad strawberry lemon snack meal
+@topic home
+house*2 room bed chair table door window kitchen garden cup plate lamp sofa box
+bag key clock
+@topic people
+friend*3 mom*2 dad*2 mother father sister brother baby family kid child girl boy
+man woman person neighbor grandma grandpa
+@topic nature
+tree flower sun moon sky star river lake mountain forest sea ocean beach cloud
+storm hill rock leaf park
+@topic school
+school*2 teacher book class lesson test pencil pen question answer idea word
+student library
+@topic work
+job office meeting boss project plan desk team company
+@topic travel
+car bus train plane bike road street city town trip map ticket hotel bridge
+village country world
+@topic time
+day*3 night morning evening afternoon week month year minute hour weekend
+holiday birthday moment
+@topic body
+head hand face heart eye nose mouth arm leg foot doctor body
+@topic play
+game ball song toy movie picture drawing party story guitar piano drum dance kite
+@topic tech
+computer phone robot screen video app keyboard machine
+@topic self
+name model brain
+
+@class NOUN_PL
+things ways
+@topic animals
+cats*2 dogs*2 birds fish horses cows pigs ducks rabbits mice lions bears
+elephants monkeys frogs animals pets puppies kittens bees butterflies
+@topic food
+apples bananas oranges cakes cookies sandwiches eggs carrots potatoes tomatoes
+strawberries vegetables snacks
+@topic home
+houses rooms chairs shoes clothes toys
+@topic nature
+flowers trees stars clouds mountains rivers
+@topic people
+friends*2 parents kids children people*2 girls boys families neighbors
+@topic school
+books teachers students words questions ideas lessons
+@topic time
+days nights weeks years hours minutes
+@topic play
+games songs movies pictures stories
+@topic travel
+cars buses trains planes bikes cities places
+@topic body
+hands eyes feet ears
+@topic tech
+computers phones robots machines
+@topic self
+models
+
+@class NOUN_MASS
+@topic food
+water*2 food*2 milk juice tea coffee bread rice soup cheese chocolate candy fruit
+breakfast lunch dinner
+@topic play
+music*2 art fun
+@topic school
+homework math science
+@topic work
+work money help
+@topic nature
+weather rain snow sunshine air grass sand fire light
+@topic feelings
+love luck
+@topic time
+time*2
+@topic body
+sleep
+@topic tech
+internet
+
+# ------------------------------------------------------------ doing words
+@verbs VT
+@topic none
+like likes liked liking
+love^ loves loved loving
+@topic feelings
+miss misses missed missing
+enjoy enjoys enjoyed enjoying
+hate hates hated hating
+@topic greet
+thank thanks thanked thanking
+meet meets met meeting
+@topic food
+eat eats ate eating
+drink drinks drank drinking
+cook cooks cooked cooking
+@topic school
+read reads read reading
+write writes wrote writing
+know knows knew knowing
+learn learns learned learning
+@topic play
+play plays played playing
+watch watches watched watching
+paint paints painted painting
+draw draws drew drawing
+throw throws threw throwing
+@topic home
+open opens opened opening
+clean cleans cleaned cleaning
+@topic animals
+feed feeds fed feeding
+@topic tech
+use uses used using
+fix fixes fixed fixing
+@topic work
+finish finishes finished finishing
+build builds built building
+@topic travel
+visit visits visited visiting
+@topic people
+hug hugs hugged hugging
+call calls called calling
+@topic none
+want wants wanted wanting
+need needs needed needing
+have has had having
+see sees saw seeing
+make makes made making
+find finds found finding
+get gets got getting
+take takes took taking
+give gives gave giving
+bring brings brought bringing
+buy buys bought buying
+help^ helps helped helping
+hear hears heard hearing
+catch catches caught catching
+carry carries carried carrying
+try tries tried trying
+remember remembers remembered remembering
+share shares shared sharing
+do does did doing
+say says said saying
+tell tells told telling
+ask asks asked asking
+start starts started starting
+pick picks picked picking
+
+@verbs VI
+@topic travel
+go goes went going
+walk walks walked walking
+travel travels traveled traveling
+arrive arrives arrived arriving
+@topic play
+run runs ran running
+swim swims swam swimming
+jump jumps jumped jumping
+dance^ dances danced dancing
+sing sings sang singing
+listen listens listened listening
+win wins won winning
+@topic feelings
+laugh laughs laughed laughing
+smile smiles smiled smiling
+cry cries cried crying
+@topic home
+sleep^ sleeps slept sleeping
+sit sits sat sitting
+live lives lived living
+wake wakes woke waking
+rest rests rested resting
+stay stays stayed staying
+@topic nature
+rain rains rained raining
+shine shines shone shining
+grow grows grew growing
+@topic animals
+fly flies flew flying
+@topic work
+work works worked working
+@topic school
+think thinks thought thinking
+study studies studied studying
+@topic people
+talk talks talked talking
+@topic none
+come comes came coming
+stand stands stood standing
+wait waits waited waiting
+look looks looked looking
+fall falls fell falling
+
+@verbs VL
+@topic feelings
+feel feels felt feeling
+@topic none
+seem seems seemed seeming
+become becomes became becoming
+sound sounds sounded sounding
+@topic food
+taste tastes tasted tasting
+smell smells smelled smelling
+
+# ------------------------------------------------------------ punctuation
+@class COMMA
+,
+@class PERIOD
+.*4
+@class EXCL
+!
+@class QMARK
+?
+
+# ------------------------------------------------------------ grammar
+# How a sentence starts (used at the start of a reply and after . ! ?)
+@alias SENT: INTERJ 2, PRON_I 4, PRON_PL 2, PRON_3S 1.5, DET 2, DET_A 0.6, DET_SG 1, DET_PL 0.8, NOUN_MASS 0.4, NOUN_PL 0.4, WH 0.8, DO_Q 0.5, SUB 0.3, BE_ARE 0.2, NAME 0.3
+@alias V_BASE: VT_BASE 2, VI_BASE 1.5, VL_BASE 0.5
+@alias V_3S: VT_3S 2, VI_3S 1.5, VL_3S 0.5
+@alias V_PAST: VT_PAST 2, VI_PAST 1.5, VL_PAST 0.5
+@alias V_ING: VT_ING 2, VI_ING 1.5, VL_ING 0.3
+@alias OBJECT: DET 3, DET_A 1.2, DET_AN 0.3, DET_SG 0.6, DET_PL 1, PRON_OBJ 2, NOUN_PL 1.2, NOUN_MASS 1.5
+
+@grammar
+START: SENT 1
+PERIOD: END 1, SENT 1.2
+EXCL: END 1.5, SENT 1
+QMARK: END 1.5, SENT 1
+COMMA: CONJ 2, PRON_I 2, PRON_PL 1.5, PRON_3S 1, DET 1.5, INTERJ 0.5, SUB 0.5, WH 0.3, NOUN_SG 0.2, NAME 0.3
+INTERJ: EXCL 4, COMMA 4, PERIOD 1.5
+NAME: BE_IS 2, PERIOD 2, EXCL 1, COMMA 0.5, CONJ 0.5, V_3S 1
+DET: ADJ 2, NOUN_SG 4, NOUN_PL 2.5, NOUN_MASS 1.5, ADV_DEG 0.2
+DET_A DET_AN: ADJ 2, NOUN_SG 5, ADV_DEG 0.4
+DET_SG: NOUN_SG 5, ADJ 0.6, BE_IS 2, PERIOD 0.2
+DET_PL: NOUN_PL 5, ADJ 1.5, NOUN_MASS 1, PREP 0.3
+ADJ: NOUN_SG 3, NOUN_PL 2, NOUN_MASS 1.2, PERIOD 3, EXCL 1.2, COMMA 0.6, CONJ 1, PREP 0.6, TO 0.3, QMARK 0.3
+NOUN_SG NOUN_MASS: V_3S 2.5, BE_IS 2, BE_WAS 0.8, MODAL 0.8, PERIOD 3, EXCL 0.8, QMARK 0.4, COMMA 0.7, CONJ 1.2, PREP 1.5, ADV_END 0.4, SUB 0.3
+NOUN_PL: V_BASE 2.5, BE_ARE 2, BE_WERE 0.7, MODAL 0.8, PERIOD 3, EXCL 0.8, QMARK 0.4, COMMA 0.7, CONJ 1.2, PREP 1.5, ADV_END 0.4, SUB 0.3
+PRON_I: V_BASE 3, V_PAST 2, BE_AM 3, BE_WAS 1, MODAL 2, ADV_FREQ 0.8
+PRON_PL: V_BASE 3, V_PAST 2, BE_ARE 3, BE_WERE 1, MODAL 2, ADV_FREQ 0.8
+PRON_3S: V_3S 3, V_PAST 2, BE_IS 3, BE_WAS 1, MODAL 2, ADV_FREQ 0.6, PERIOD 0.6
+PRON_OBJ: PERIOD 4, EXCL 1, QMARK 0.5, COMMA 0.5, CONJ 1, PREP 1, TO 0.5, ADV_END 1
+BE_AM BE_ARE BE_IS BE_WAS BE_WERE: ADJ 4, ADV_DEG 2, DET_A 1.5, DET_AN 0.5, DET 1, NOT 1, V_ING 2, PREP 1, ADV_END 0.5, ADV_FREQ 0.5, NAME 0.2
+MODAL: V_BASE 6, NOT 1, ADV_FREQ 0.5
+DO_Q: PRON_PL 3, PRON_I 1, PRON_3S 1, NOT 2, DET 0.5
+NOT: V_BASE 3, ADJ 2, DET_A 0.5, V_ING 1, ADV_DEG 0.5, PREP 0.3
+TO: V_BASE 6, DET 1.5, PRON_OBJ 0.5, NOUN_MASS 0.4, NOUN_PL 0.3
+PREP: DET 5, DET_A 1.5, DET_AN 0.4, DET_PL 1, PRON_OBJ 1.5, NOUN_PL 1, NOUN_MASS 1.2
+CONJ: PRON_I 2, PRON_PL 1.5, PRON_3S 1, DET 1.5, DET_A 0.5, ADJ 1, V_BASE 0.8, V_PAST 0.5, NOUN_PL 0.6, NOUN_MASS 0.4, ADV_END 0.3, SUB 0.2
+SUB: PRON_I 2, PRON_PL 2, PRON_3S 1.5, DET 2, NOUN_PL 0.6, NOUN_MASS 0.5
+WH: BE_IS 3, BE_ARE 2, DO_Q 3, MODAL 2
+ADV_DEG: ADJ 6, V_BASE 0.5, ADV_DEG 0.2
+ADV_FREQ: V_BASE 2, V_3S 1.5, V_PAST 1.5
+ADV_END: PERIOD 5, EXCL 1.5, QMARK 0.4, COMMA 1, CONJ 1, PREP 0.5
+VT_BASE VT_3S VT_PAST VT_ING: OBJECT 1, TO 0.03, NOT 0.005, ADV_END 0.02
+VI_BASE VI_3S VI_PAST VI_ING: PREP 3, ADV_END 2.5, PERIOD 2, EXCL 0.6, CONJ 1, COMMA 0.3, TO 0.5, SUB 0.3, NOT 0.05
+VL_BASE VL_3S VL_PAST VL_ING: ADJ 5, ADV_DEG 2, PREP 0.3
+UNKNOWN: PERIOD 2, COMMA 1, EXCL 0.5, QMARK 0.5, CONJ 1, PREP 1, V_3S 1, BE_IS 1
+
+# ------------------------------------------------------------ word pairs
+@pairs
+thank you 7
+thanks for 2
+of course 1.5
+a lot 4
+lot of 3
+how are 3
+are you 2
+nice to 3
+to meet 1
+meet you 4
+good morning 3
+good night 2
+good luck 3
+very much 2
+so much 2
+thank you 7
+want to 3
+wants to 3
+wanted to 3
+need to 3
+needs to 3
+have to 2
+has to 2
+going to 3
+try to 2
+like to 1
+love to 1
+do not 3
+does not 3
+did not 3
+my name 2
+name is 5
+is Tiny 1
+look at 4
+looks at 4
+looking at 4
+listen to 4
+listening to 4
+go to 2
+went to 2
+at home 3
+at school 3
+to school 2
+to bed 2
+at night 3
+every day 4
+every morning 2
+see you 3
+love you 2
+miss you 2
+happy birthday 4
+right now 4
+all day 2
+what is 1
+how about 1
+have fun 3
+had fun 3

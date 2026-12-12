@@ -1,0 +1,327 @@
+"""
+Turn tiny_english.txt (hand-written word types, grammar, topics and word pairs)
+into the weights of a Llama-architecture model and save it as tiny-word-llm.gguf.
+
+No training: every weight is calculated directly from the text file.
+
+How the network computes the next word
+  * Each word's embedding is four 1s: a constant, its word type, its own
+    "pair" slot (or a shared blank slot) and its topic.
+  * The output matrix row for word w holds log P(w | previous word type) for
+    every word type, plus pair bonuses and topic bonuses. So the dot product of
+    (previous word's embedding) . (row for w) is the log-probability of w.
+  * The single attention head is hand-wired to average the topics of all
+    meaningful words so far, so replies lean toward the conversation's subject.
+  * The feed-forward layer is all zeros (the format requires one; it does nothing).
+
+Usage:  .venv/bin/python build_word_llm.py
+"""
+import math
+import os
+import re
+from collections import defaultdict
+
+import numpy as np
+import gguf
+
+SRC = "tiny_english.txt"
+BASENAME, VERSION = "TinyWord", "1.0"   # bump MAJOR for new network design, MINOR for lexicon/tuning
+BOUNDARY = {"START", "PERIOD", "EXCL", "QMARK"}   # a capital letter comes next
+NEG = -30.0          # "never": a logit this low is effectively probability 0
+PAIR_FLOOR = -4.0    # a listed pair is allowed even if the grammar forbids it
+TOPIC_BONUS = 6.0    # output weight on the topic channel
+TOPIC_GAIN = 0.5     # how strongly attention writes the topic mix
+ATTN_FOCUS = 11.0    # attention query/key size: focus on meaningful words
+
+
+# ------------------------------------------------------------------ parse
+def parse(path):
+    topics, entries, aliases, grammar, pairs = [], [], {}, {}, {}
+    section, cls, topic, verb_kind = None, None, None, None
+
+    def weighted(spec):
+        out = []
+        for part in spec.split(","):
+            name, w = part.split()
+            out.append((name, float(w)))
+        return out
+
+    for raw in open(path, encoding="utf-8"):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith("@topics"):
+            topics = line.split()[1:]
+        elif line.startswith("@class"):
+            section, cls, topic = "class", line.split()[1], None
+        elif line.startswith("@verbs"):
+            section, verb_kind, topic = "verbs", line.split()[1], None
+        elif line.startswith("@topic"):
+            topic = line.split()[1]
+            topic = None if topic == "none" else topic
+        elif line.startswith("@alias"):
+            name, spec = line[len("@alias"):].split(":", 1)
+            aliases[name.strip()] = weighted(spec)
+        elif line.startswith("@grammar"):
+            section = "grammar"
+        elif line.startswith("@pairs"):
+            section = "pairs"
+        elif section == "class":
+            for tok in line.split():
+                m = re.fullmatch(r"(.+?)(\^)?(?:\*([\d.]+))?", tok)
+                entries.append((m[1], cls, float(m[3] or 1), topic, bool(m[2])))
+        elif section == "verbs":
+            forms = line.split()
+            for form, suffix in zip(forms, ("BASE", "3S", "PAST", "ING")):
+                primary = form.endswith("^")
+                entries.append((form.rstrip("^"), f"{verb_kind}_{suffix}", 1.0, topic, primary))
+        elif section == "grammar":
+            lhs, spec = line.split(":", 1)
+            for frm in lhs.split():
+                grammar[frm] = weighted(spec)
+        elif section == "pairs":
+            a, b, bonus = line.split()
+            pairs[(a, b)] = float(bonus)
+    return topics, entries, aliases, grammar, pairs
+
+
+topics, entries, aliases, grammar, pairs = parse(SRC)
+
+
+def expand(targets, depth=0):
+    """Resolve aliases into a {word type: probability} dict for one grammar row."""
+    out = defaultdict(float)
+    for name, w in targets:
+        if name in aliases:
+            sub = expand(aliases[name], depth + 1)
+            total = sum(sub.values())
+            for k, v in sub.items():
+                out[k] += w * v / total
+        else:
+            out[name] += w
+    if depth == 0:
+        s = sum(out.values())
+        out = {k: v / s for k, v in out.items()}
+    return out
+
+
+# ------------------------------------------------------------------ words
+words = {}        # word -> {"input": class, "topic": t, "classes": {class: weight}}
+for word, cls, weight, topic, primary in entries:
+    info = words.setdefault(word, {"input": cls, "topic": topic, "classes": {}, "forced": False})
+    if primary and not info["forced"]:
+        info["input"], info["forced"] = cls, True
+    if info["topic"] is None and topic is not None:
+        info["topic"] = topic
+    info["classes"].setdefault(cls, weight)          # first listing in a class wins
+
+class_total = defaultdict(float)
+for info in words.values():
+    for cls, w in info["classes"].items():
+        class_total[cls] += w
+
+def p_word_given_class(word, cls):
+    w = words[word]["classes"].get(cls, 0.0)
+    return w / class_total[cls] if w else 0.0
+
+rows = {frm: expand(t) for frm, t in grammar.items()}
+input_classes = sorted({info["input"] for info in words.values()} | {"START", "UNKNOWN"})
+missing = [c for c in input_classes if c not in rows]
+assert not missing, f"no grammar row for: {missing}"
+cap_classes = {c for b in BOUNDARY for c in rows[b]}
+
+def is_punct(word):
+    return not word[0].isalnum()
+
+def starts_with_vowel(word):
+    return word.lower().startswith(("a", "e", "i", "o", "u", "hour"))
+
+
+# ------------------------------------------------------------------ tokens
+# token = (text, embedding_word or special, output mode)
+#   output mode: "lower" (not at sentence start), "cap" (only at sentence start),
+#                "both", or None (input only)
+SP = "▁"
+specials = [("<unk>", "UNKNOWN"), ("<pad>", "START"), ("<s>", "START"),
+            ("</s>", "START"), ("<|im_start|>", "START"), ("<|im_end|>", "START")]
+tokens = []       # dicts: text, word, special_class, mode, type
+for text, cls in specials:
+    tokens.append(dict(text=text, word=None, cls=cls, mode="end" if text == "<|im_end|>" else None,
+                       type=gguf.TokenType.UNKNOWN if text == "<unk>" else gguf.TokenType.CONTROL))
+for role in ("system", "user", "assistant"):
+    tokens.append(dict(text=SP + role, word=None, cls="START", mode=None, type=gguf.TokenType.NORMAL))
+
+taken = {t["text"] for t in tokens}
+def add_token(text, word, mode):
+    if text in taken:
+        return
+    taken.add(text)
+    tokens.append(dict(text=text, word=word, cls=None, mode=mode, type=gguf.TokenType.NORMAL))
+
+for word, info in words.items():
+    if is_punct(word):
+        add_token(word, word, "both")                 # output: no space before it
+        continue
+    if word != word.lower():                          # always capitalized: I, Tiny
+        add_token(SP + word, word, "both")
+        continue
+    add_token(SP + word, word, "lower")
+    if any(c in cap_classes for c in info["classes"]):
+        add_token(SP + word[0].upper() + word[1:], word, "cap")
+# input spellings: llama.cpp lowercases input and puts punctuation in its own "word"
+for word in words:
+    if is_punct(word) or word != word.lower():
+        add_token(SP + word.lower(), word, None)
+
+tok_id = {t["text"]: i for i, t in enumerate(tokens)}
+V = len(tokens)
+
+
+# ------------------------------------------------------------------ dimensions
+K = len(topics)
+pair_srcs = sorted({a for a, _ in pairs})
+for a, b in pairs:
+    assert a in words and b in words, f"pair uses unknown word: {a} {b}"
+assert all(info["topic"] in (None, *topics) for info in words.values())
+
+dims = ["CONST"] + [f"class:{c}" for c in input_classes] + [f"pair:{p}" for p in pair_srcs] \
+     + ["pair:-"] + [f"topic:{t}" for t in topics] + ["topic:-"] + [f"ctx:{t}" for t in topics]
+D = 64 * math.ceil(len(dims) / 64)
+N_HEAD = D // 64
+ix = {name: i for i, name in enumerate(dims)}
+print(f"{len(words)} words, {V} tokens, {len(input_classes)} word types, "
+      f"{len(pair_srcs)} pair words, {K} topics -> hidden size {D}")
+
+
+# ------------------------------------------------------------------ embeddings
+def embedding_dims(t):
+    if t["word"] is None:
+        return [ix["CONST"], ix[f"class:{t['cls']}"], ix["pair:-"], ix["topic:-"]]
+    w, info = t["word"], words[t["word"]]
+    return [ix["CONST"], ix[f"class:{info['input']}"],
+            ix.get(f"pair:{w}", ix["pair:-"]), ix[f"topic:{info['topic'] or '-'}"]]
+
+E = np.zeros((V, D), np.float32)
+for i, t in enumerate(tokens):
+    E[i, embedding_dims(t)] = 1.0
+
+
+# ------------------------------------------------------------------ output matrix
+def usable(t, prev_cls):
+    mode = t["mode"]
+    if mode in ("both", "end"):
+        return True
+    if mode == "lower":
+        return prev_cls not in BOUNDARY
+    if mode == "cap":
+        return prev_cls in BOUNDARY
+    return False
+
+def logprob(t, prev_cls):
+    """log P(this token | previous word type), from the hand-written grammar."""
+    if not usable(t, prev_cls):
+        return NEG
+    row = rows[prev_cls]
+    if t["mode"] == "end":
+        p = row.get("END", 0.0)
+    else:
+        w = t["word"]
+        if prev_cls == "DET_A" and starts_with_vowel(w):
+            return NEG
+        if prev_cls == "DET_AN" and not starts_with_vowel(w):
+            return NEG
+        p = sum(row.get(c, 0.0) * p_word_given_class(w, c) for c in words[w]["classes"])
+    return max(math.log(p), NEG) if p > 0 else NEG
+
+W = np.zeros((V, D), np.float32)
+for i, t in enumerate(tokens):
+    for c in input_classes:
+        W[i, ix[f"class:{c}"]] = logprob(t, c)
+    if t["word"] and words[t["word"]]["topic"] and t["mode"]:
+        W[i, ix[f"ctx:{words[t['word']]['topic']}"]] = TOPIC_BONUS
+
+for (a, b), bonus in pairs.items():
+    prev_cls = words[a]["input"]
+    for i, t in enumerate(tokens):
+        if t["word"] == b and usable(t, prev_cls):
+            base = W[i, ix[f"class:{prev_cls}"]]
+            W[i, ix[f"pair:{a}"]] = max(base, PAIR_FLOOR) + bonus - base
+
+
+# ------------------------------------------------------------------ the one transformer block
+g = math.sqrt(4.0 / D)                     # RMSNorm undo: embeddings have exactly four 1s
+norm = np.full(D, g, np.float32)
+Wq = np.zeros((D, D), np.float32); Wk = np.zeros((D, D), np.float32)
+Wv = np.zeros((D, D), np.float32); Wo = np.zeros((D, D), np.float32)
+SLOT = 62                                  # slowest-rotating RoPE pair in head 0: ~position-free
+Wq[SLOT, ix["CONST"]] = ATTN_FOCUS
+for j, tname in enumerate(topics):
+    Wk[SLOT, ix[f"topic:{tname}"]] = ATTN_FOCUS    # meaningful words get attention
+    Wv[j, ix[f"topic:{tname}"]] = 1.0              # and contribute their topic
+    Wo[ix[f"ctx:{tname}"], j] = TOPIC_GAIN
+N_FF = 64
+tensors = {
+    "token_embd.weight": E,
+    "blk.0.attn_norm.weight": norm,
+    "blk.0.attn_q.weight": Wq, "blk.0.attn_k.weight": Wk,
+    "blk.0.attn_v.weight": Wv, "blk.0.attn_output.weight": Wo,
+    "blk.0.ffn_norm.weight": norm.copy(),
+    "blk.0.ffn_gate.weight": np.zeros((N_FF, D), np.float32),
+    "blk.0.ffn_up.weight": np.zeros((N_FF, D), np.float32),
+    "blk.0.ffn_down.weight": np.zeros((D, N_FF), np.float32),
+    "output_norm.weight": norm.copy(),
+    "output.weight": W,
+}
+
+
+# ------------------------------------------------------------------ write GGUF
+CHATML = (
+    "{% for message in messages %}"
+    "{{ '<|im_start|>' + message['role'] + '\n' + message['content'] + '<|im_end|>' + '\n' }}"
+    "{% endfor %}"
+    "{% if add_generation_prompt %}{{ '<|im_start|>assistant\n' }}{% endif %}"
+)
+n_params = sum(t.size for t in tensors.values())
+size_label = f"{n_params / 1e6:.1f}M" if n_params >= 1e6 else f"{round(n_params / 1e3)}K"
+# llama.cpp file naming convention: <BaseName>-<SizeLabel>-<Version>-<Encoding>.gguf
+OUT = f"models/{BASENAME}-{size_label}-v{VERSION}-F16.gguf"
+os.makedirs("models", exist_ok=True)
+w = gguf.GGUFWriter(OUT, arch="llama")
+w.add_name(f"{BASENAME} v{VERSION} {size_label}")
+w.add_basename(BASENAME)
+w.add_version(f"v{VERSION}")
+w.add_size_label(size_label)
+w.add_description("Hand-written word model: weights calculated from tiny_english.txt, no training.")
+w.add_file_type(gguf.LlamaFileType.MOSTLY_F16)
+w.add_vocab_size(V)
+w.add_context_length(2048)
+w.add_embedding_length(D)
+w.add_block_count(1)
+w.add_feed_forward_length(N_FF)
+w.add_head_count(N_HEAD)
+w.add_head_count_kv(N_HEAD)
+w.add_rope_dimension_count(64)
+w.add_rope_freq_base(10000.0)
+w.add_layer_norm_rms_eps(1e-6)
+w.add_tokenizer_model("bert")                  # word-level tokenizer (WordPiece)
+w.add_token_list([t["text"] for t in tokens])
+w.add_token_types([t["type"] for t in tokens])
+w.add_token_scores([0.0] * V)
+w.add_unk_token_id(tok_id["<unk>"])
+w.add_pad_token_id(tok_id["<pad>"])
+w.add_mask_token_id(tok_id["<pad>"])
+w.add_bos_token_id(tok_id["<s>"])
+w.add_sep_token_id(tok_id["</s>"])
+w.add_eos_token_id(tok_id["<|im_end|>"])
+w.add_add_bos_token(False)
+w.add_add_eos_token(False)
+w.add_bool(gguf.Keys.Tokenizer.ADD_SEP, False)
+w.add_chat_template(CHATML)
+for name, data in tensors.items():
+    w.add_tensor(name, data if data.ndim == 1 else data.astype(np.float16))
+w.write_header_to_file()
+w.write_kv_data_to_file()
+w.write_tensors_to_file()
+w.close()
+
+print(f"wrote {OUT}: {n_params:,} parameters")

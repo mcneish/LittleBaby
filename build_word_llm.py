@@ -10,8 +10,11 @@ How the network computes the next word
   * The output matrix row for word w holds log P(w | previous word type) for
     every word type, plus pair bonuses and topic bonuses. So the dot product of
     (previous word's embedding) . (row for w) is the log-probability of w.
-  * The single attention head is hand-wired to average the topics of all
-    meaningful words so far, so replies lean toward the conversation's subject.
+  * Attention head 1 is hand-wired to average the topics of all meaningful
+    words so far, so replies lean toward the conversation's subject.
+  * Attention head 2 finds the most recent verb or sentence start and reports
+    "this sentence has a verb" (+1) or "no verb yet" (-1). With a verb, endings
+    like "." get more likely and new verbs less likely; without one, the reverse.
   * The feed-forward layer is all zeros (the format requires one; it does nothing).
 
 Usage:  .venv/bin/python build_word_llm.py
@@ -25,13 +28,24 @@ import numpy as np
 import gguf
 
 SRC = "tiny_english.txt"
-BASENAME, VERSION = "TinyWord", "1.0"   # bump MAJOR for new network design, MINOR for lexicon/tuning
+BASENAME, VERSION = "TinyWord", "2.0"   # bump MAJOR for new network design, MINOR for lexicon/tuning
 BOUNDARY = {"START", "PERIOD", "EXCL", "QMARK"}   # a capital letter comes next
 NEG = -30.0          # "never": a logit this low is effectively probability 0
 PAIR_FLOOR = -4.0    # a listed pair is allowed even if the grammar forbids it
 TOPIC_BONUS = 6.0    # output weight on the topic channel
 TOPIC_GAIN = 0.5     # how strongly attention writes the topic mix
 ATTN_FOCUS = 11.0    # attention query/key size: focus on meaningful words
+
+# Head 2: "does the current sentence have a verb yet?"
+VERB_SIGNAL = ("VT_", "VI_", "VL_", "BE_", "MODAL", "DO_Q", "INTERJ")   # +1: has its verb
+RESET_SIGNAL = {"PERIOD", "EXCL", "QMARK", "START", "SUB"}                 # -1: new clause
+FINITE_VERBS = ("_3S", "_PAST", "BE_", "MODAL")      # damped once the sentence has a verb
+ENDINGS = {"PERIOD", "EXCL", "QMARK"}                # boosted once the sentence has a verb
+VERB_STATE_GAIN = 0.5    # how strongly head 2 writes its +1/-1 answer
+VERB_STATE_NATS = 1.5    # how much that answer shifts word choice (log units)
+RECENCY_PAIR = 25        # RoPE pair: rotates 0.00075 rad/word, so ~2000 words fit in 90 degrees
+RECENCY_SLOPE = 6.0      # attention score lost per word of distance
+CANDIDATE_SCORE = 500.0  # head 2 ignores words that are neither verbs nor starts
 
 
 # ------------------------------------------------------------------ parse
@@ -185,7 +199,8 @@ for a, b in pairs:
 assert all(info["topic"] in (None, *topics) for info in words.values())
 
 dims = ["CONST"] + [f"class:{c}" for c in input_classes] + [f"pair:{p}" for p in pair_srcs] \
-     + ["pair:-"] + [f"topic:{t}" for t in topics] + ["topic:-"] + [f"ctx:{t}" for t in topics]
+     + ["pair:-"] + [f"topic:{t}" for t in topics] + ["topic:-"] + [f"ctx:{t}" for t in topics] \
+     + ["verb_state"]
 D = 64 * math.ceil(len(dims) / 64)
 N_HEAD = D // 64
 ix = {name: i for i, name in enumerate(dims)}
@@ -240,6 +255,15 @@ for i, t in enumerate(tokens):
     if t["word"] and words[t["word"]]["topic"] and t["mode"]:
         W[i, ix[f"ctx:{words[t['word']]['topic']}"]] = TOPIC_BONUS
 
+for i, t in enumerate(tokens):          # react to head 2's "has a verb" answer
+    if not t["word"] or not t["mode"]:
+        continue
+    classes = words[t["word"]]["classes"]
+    if any(c in ENDINGS for c in classes):
+        W[i, ix["verb_state"]] = VERB_STATE_NATS / VERB_STATE_GAIN
+    elif any(f in c for c in classes for f in FINITE_VERBS):
+        W[i, ix["verb_state"]] = -VERB_STATE_NATS / VERB_STATE_GAIN
+
 for (a, b), bonus in pairs.items():
     prev_cls = words[a]["input"]
     for i, t in enumerate(tokens):
@@ -259,6 +283,25 @@ for j, tname in enumerate(topics):
     Wk[SLOT, ix[f"topic:{tname}"]] = ATTN_FOCUS    # meaningful words get attention
     Wv[j, ix[f"topic:{tname}"]] = 1.0              # and contribute their topic
     Wo[ix[f"ctx:{tname}"], j] = TOPIC_GAIN
+
+# Head 2 (rows 64..127). RoPE turns each query and key by an angle proportional
+# to its position. The query starts 90 degrees ahead of the key, so their match
+# is -sin(rate * distance): it falls off steadily with distance, which makes the
+# most recent verb-or-start win. A second, non-rotating-ish slot adds a big
+# constant for those words, so all other words are ignored.
+H2 = 64
+rate = 10000.0 ** (-2 * RECENCY_PAIR / 64)
+recency = math.sqrt(8 * RECENCY_SLOPE / rate)        # 8 = sqrt(head size) scaling
+base = math.sqrt(8 * CANDIDATE_SCORE)
+Wq[H2 + 2 * RECENCY_PAIR + 1, ix["CONST"]] = recency  # the "90 degrees ahead" half
+Wq[H2 + SLOT, ix["CONST"]] = base
+for c in input_classes:
+    signal = 1.0 if c.startswith(VERB_SIGNAL) else -1.0 if c in RESET_SIGNAL else 0.0
+    if signal:
+        Wk[H2 + 2 * RECENCY_PAIR, ix[f"class:{c}"]] = recency
+        Wk[H2 + SLOT, ix[f"class:{c}"]] = base
+        Wv[H2, ix[f"class:{c}"]] = signal
+Wo[ix["verb_state"], H2] = VERB_STATE_GAIN
 N_FF = 64
 tensors = {
     "token_embd.weight": E,

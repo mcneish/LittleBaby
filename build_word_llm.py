@@ -5,8 +5,9 @@ into the weights of a Llama-architecture model and save it in models/.
 No training: every weight is calculated directly from the text file.
 
 How the network computes the next word
-  * Each word's embedding is four 1s: a constant, its word type, its own
-    "pair" slot (or a shared blank slot) and its topic.
+  * Each word's embedding is five 1s: a constant, its word type, its own
+    "pair" slot (or a shared blank slot), its topic, and (for verbs) the topic
+    of words that fit after it ("eat" wants food).
   * The output matrix row for word w holds log P(w | previous word type) for
     every word type, plus pair bonuses and topic bonuses. So the dot product of
     (previous word's embedding) . (row for w) is the log-probability of w.
@@ -15,6 +16,8 @@ How the network computes the next word
   * Attention head 2 finds the most recent verb or sentence start and reports
     "this sentence has a verb" (+1) or "no verb yet" (-1). With a verb, endings
     like "." get more likely and new verbs less likely; without one, the reverse.
+    Head 2 also carries the found verb's "wants" topic, so "I eat the big..."
+    prefers food words even with words in between.
   * Attention head 3 finds the most recent subject-like word and reports
     singular (+1) or plural (-1), so verbs agree: "the cat likes", "the cats like".
   * The feed-forward layer is all zeros (the format requires one; it does nothing).
@@ -30,7 +33,7 @@ import numpy as np
 import gguf
 
 SRC = "littlebaby_english.txt"
-BASENAME, VERSION = "LittleBaby", "3.0"   # bump MAJOR for new network design, MINOR for lexicon/tuning
+BASENAME, VERSION = "LittleBaby", "4.0"   # bump MAJOR for new network design, MINOR for lexicon/tuning
 BOUNDARY = {"START", "PERIOD", "EXCL", "QMARK"}   # a capital letter comes next
 NEG = -30.0          # "never": a logit this low is effectively probability 0
 PAIR_FLOOR = -4.0    # a listed pair is allowed even if the grammar forbids it
@@ -49,6 +52,9 @@ RECENCY_PAIR = 25        # RoPE pair: rotates 0.00075 rad/word, so ~2000 words f
 RECENCY_SLOPE = 6.0      # attention score lost per word of distance
 CANDIDATE_SCORE = 500.0  # heads 2 and 3 ignore words they are not looking for
 
+MEANING_GAIN = 0.5       # how strongly head 2 writes the verb's "wants" topic
+MEANING_BONUS = 2.5      # log-units boost for words the most recent verb wants
+
 # Head 3: "is the most recent subject one thing (+1) or several (-1)?"
 SINGULAR = {"PRON_3S", "NOUN_SG", "NOUN_MASS", "NAME", "DET_A", "DET_AN", "DET_SG"}
 PLURAL = {"PRON_PL", "PRON_I", "NOUN_PL", "DET_PL"}     # "I" takes plural verb forms: I like
@@ -58,7 +64,7 @@ NUMBER_STATE_NATS = 3.0  # how hard verbs are pushed to agree (log units)
 
 # ------------------------------------------------------------------ parse
 def parse(path):
-    topics, entries, aliases, grammar, pairs = [], [], {}, {}, {}
+    topics, entries, aliases, grammar, pairs, wants, verb_base = [], [], {}, {}, {}, {}, {}
     section, cls, topic, verb_kind = None, None, None, None
 
     def weighted(spec):
@@ -88,12 +94,16 @@ def parse(path):
             section = "grammar"
         elif line.startswith("@pairs"):
             section = "pairs"
+        elif line.startswith("@wants"):
+            section = "wants"
         elif section == "class":
             for tok in line.split():
                 m = re.fullmatch(r"(.+?)(\^)?(?:\*([\d.]+))?", tok)
                 entries.append((m[1], cls, float(m[3] or 1), topic, bool(m[2])))
         elif section == "verbs":
             forms = line.split()
+            for form in forms:
+                verb_base.setdefault(form.rstrip("^"), forms[0].rstrip("^"))
             for form, suffix in zip(forms, ("BASE", "3S", "PAST", "ING")):
                 primary = form.endswith("^")
                 entries.append((form.rstrip("^"), f"{verb_kind}_{suffix}", 1.0, topic, primary))
@@ -104,10 +114,14 @@ def parse(path):
         elif section == "pairs":
             a, b, bonus = line.split()
             pairs[(a, b)] = float(bonus)
-    return topics, entries, aliases, grammar, pairs
+        elif section == "wants":
+            lhs, rhs = line.split(":")
+            for verb in lhs.split():
+                wants[verb] = [t for t in rhs.split() if t != "-"]
+    return topics, entries, aliases, grammar, pairs, wants, verb_base
 
 
-topics, entries, aliases, grammar, pairs = parse(SRC)
+topics, entries, aliases, grammar, pairs, wants, verb_base = parse(SRC)
 
 
 def expand(targets, depth=0):
@@ -208,7 +222,8 @@ assert all(info["topic"] in (None, *topics) for info in words.values())
 
 dims = ["CONST"] + [f"class:{c}" for c in input_classes] + [f"pair:{p}" for p in pair_srcs] \
      + ["pair:-"] + [f"topic:{t}" for t in topics] + ["topic:-"] + [f"ctx:{t}" for t in topics] \
-     + ["verb_state", "number_state"]
+     + ["verb_state", "number_state"] + [f"want:{t}" for t in topics] + ["want:-"] \
+     + [f"meaning:{t}" for t in topics]
 D = 64 * math.ceil(len(dims) / 64)
 N_HEAD = D // 64
 ix = {name: i for i, name in enumerate(dims)}
@@ -217,16 +232,36 @@ print(f"{len(words)} words, {V} tokens, {len(input_classes)} word types, "
 
 
 # ------------------------------------------------------------------ embeddings
+def wanted_topics(word):
+    """Topics of words that fit after this verb (empty for non-verbs)."""
+    if word not in verb_base:
+        return []
+    base = verb_base[word]
+    if base in wants:
+        return wants[base]
+    return [words[word]["topic"]] if words[word]["topic"] else []
+
+for base, ts in wants.items():
+    assert base in verb_base, f"@wants names an unknown verb: {base}"
+    assert all(t in topics for t in ts), f"@wants names an unknown topic: {ts}"
+
+N_ONES = 5    # every embedding row has exactly five 1s in it (RMSNorm relies on it)
+
 def embedding_dims(t):
     if t["word"] is None:
-        return [ix["CONST"], ix[f"class:{t['cls']}"], ix["pair:-"], ix["topic:-"]]
+        return [ix["CONST"], ix[f"class:{t['cls']}"], ix["pair:-"], ix["topic:-"], ix["want:-"]]
     w, info = t["word"], words[t["word"]]
     return [ix["CONST"], ix[f"class:{info['input']}"],
-            ix.get(f"pair:{w}", ix["pair:-"]), ix[f"topic:{info['topic'] or '-'}"]]
+            ix.get(f"pair:{w}", ix["pair:-"]), ix[f"topic:{info['topic'] or '-'}"], ix["want:-"]]
 
 E = np.zeros((V, D), np.float32)
 for i, t in enumerate(tokens):
     E[i, embedding_dims(t)] = 1.0
+    ts = wanted_topics(t["word"]) if t["word"] else []
+    if ts:                               # move the "want" 1 from the blank slot to the topics,
+        E[i, ix["want:-"]] = 0.0         # split so the row's size (and RMSNorm) stays the same
+        for tname in ts:
+            E[i, ix[f"want:{tname}"]] = 1.0 / math.sqrt(len(ts))
 
 
 # ------------------------------------------------------------------ output matrix
@@ -262,6 +297,7 @@ for i, t in enumerate(tokens):
         W[i, ix[f"class:{c}"]] = logprob(t, c)
     if t["word"] and words[t["word"]]["topic"] and t["mode"]:
         W[i, ix[f"ctx:{words[t['word']]['topic']}"]] = TOPIC_BONUS
+        W[i, ix[f"meaning:{words[t['word']]['topic']}"]] = MEANING_BONUS / MEANING_GAIN
 
 for i, t in enumerate(tokens):          # react to head 3's "one or several" answer
     if not t["word"] or not t["mode"]:
@@ -296,7 +332,7 @@ for (a, b), bonus in pairs.items():
 
 
 # ------------------------------------------------------------------ the one transformer block
-g = math.sqrt(4.0 / D)                     # RMSNorm undo: embeddings have exactly four 1s
+g = math.sqrt(N_ONES / D)                  # RMSNorm undo: embeddings have exactly five 1s
 norm = np.full(D, g, np.float32)
 Wq = np.zeros((D, D), np.float32); Wk = np.zeros((D, D), np.float32)
 Wv = np.zeros((D, D), np.float32); Wo = np.zeros((D, D), np.float32)
@@ -325,6 +361,11 @@ for c in input_classes:
         Wk[H2 + SLOT, ix[f"class:{c}"]] = base
         Wv[H2, ix[f"class:{c}"]] = signal
 Wo[ix["verb_state"], H2] = VERB_STATE_GAIN
+# Meaning: head 2 already focuses on the most recent verb (or sentence start, which
+# wants nothing), so it can also carry that verb's "wants" topics in spare slots.
+for j, tname in enumerate(topics):
+    Wv[H2 + 1 + j, ix[f"want:{tname}"]] = 1.0
+    Wo[ix[f"meaning:{tname}"], H2 + 1 + j] = MEANING_GAIN
 
 # Head 3 (rows 128..191): same recency trick as head 2, but it looks for the
 # most recent subject-like word and passes along singular (+1) or plural (-1).

@@ -456,3 +456,27 @@ what is 1
 how about 1
 have fun 3
 had fun 3
+
+# ------------------------------------------------------------ what fits after a verb
+# By default a verb wants words from its own topic (eat -> food, read -> school).
+# These lines override that: "verb: topics it wants" ("-" = no preference).
+# One line covers every form of the verb (eat, eats, ate, eating).
+@wants
+meet thank call help tell ask talk miss: people
+visit: travel people
+fly: nature travel
+swim walk: nature travel
+run: play nature
+live stay: home travel
+grow: nature food
+catch: play animals
+carry bring: home food
+buy: food home play
+make: food play
+build: home work
+finish: work school
+enjoy: play food
+fix: tech home
+seem become sound: feelings
+say: greet
+laugh smile cry think: -

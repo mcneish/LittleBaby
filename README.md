@@ -10,6 +10,7 @@ It runs in your favorite program built on llama.cpp. It mostly says cute nonsens
 * v2.0 (623K params): adds a second head that notices when a sentence already has a verb, so it stops rambling
 * v2.1 (624K params): it now knows its name is LittleBaby
 * v3.0 (624K params): adds a third head that remembers who the sentence is about, so "the cats always" is followed by "like" and not "likes", maintaining number agreement
+* v4.0 (624K params): verbs now know what kind of word fits after them, so you eat food and listen to music
 
 
 To rebuild:

@@ -28,7 +28,7 @@ import numpy as np
 import gguf
 
 SRC = "tiny_english.txt"
-BASENAME, VERSION = "TinyWord", "2.0"   # bump MAJOR for new network design, MINOR for lexicon/tuning
+BASENAME, VERSION = "LittleBaby", "2.0"   # bump MAJOR for new network design, MINOR for lexicon/tuning
 BOUNDARY = {"START", "PERIOD", "EXCL", "QMARK"}   # a capital letter comes next
 NEG = -30.0          # "never": a logit this low is effectively probability 0
 PAIR_FLOOR = -4.0    # a listed pair is allowed even if the grammar forbids it

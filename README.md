@@ -2,7 +2,7 @@
 
 A tiny language model that was never trained on anything.
 
-Instead of learning from data, every weight was worked out by hand (that is, the hand of my good friend Claude). `tiny_english.txt` is a list of about 900 words, some grammar rules (what kind of word can follow what), a few common word pairs, and some topics. `build_word_llm.py` turns that into numbers and writes a normal GGUF file.
+Instead of learning from data, every weight was worked out by hand (that is, the hand of my good friend Claude). `littlebaby_english.txt` is a list of about 900 words, some grammar rules (what kind of word can follow what), a few common word pairs, and some topics. `build_word_llm.py` turns that into numbers and writes a normal GGUF file.
 
 It runs in your favorite program built on llama.cpp. It mostly says cute nonsense like "I could eat rice. I was smelling delicious!" but it does try to stay on topic.
 
@@ -18,4 +18,4 @@ python build_word_llm.py
 ```
 
 
-Edit `tiny_english.txt` if you want to teach it new words.
+Edit `littlebaby_english.txt` if you want to teach it new words.

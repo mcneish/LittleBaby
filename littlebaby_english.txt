@@ -1,4 +1,4 @@
-# tiny_english.txt
+# littlebaby_english.txt
 # Everything the model "knows", written by hand by Claude from its own knowledge
 # of English. No corpus was collected and nothing was counted or trained.
 # build_word_llm.py turns this file into weights by direct calculation.
@@ -127,7 +127,7 @@ digital
 # ------------------------------------------------------------ naming words
 @class NAME
 @topic self
-Tiny
+LittleBaby
 
 @class NOUN_SG
 lot course thing way*2 kind bit
@@ -431,7 +431,7 @@ does not 3
 did not 3
 my name 2
 name is 5
-is Tiny 1
+is LittleBaby 1
 look at 4
 looks at 4
 looking at 4

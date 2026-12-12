@@ -1,6 +1,6 @@
 """
-Turn tiny_english.txt (hand-written word types, grammar, topics and word pairs)
-into the weights of a Llama-architecture model and save it as tiny-word-llm.gguf.
+Turn littlebaby_english.txt (hand-written word types, grammar, topics and word pairs)
+into the weights of a Llama-architecture model and save it in models/.
 
 No training: every weight is calculated directly from the text file.
 
@@ -27,8 +27,8 @@ from collections import defaultdict
 import numpy as np
 import gguf
 
-SRC = "tiny_english.txt"
-BASENAME, VERSION = "LittleBaby", "2.0"   # bump MAJOR for new network design, MINOR for lexicon/tuning
+SRC = "littlebaby_english.txt"
+BASENAME, VERSION = "LittleBaby", "2.1"   # bump MAJOR for new network design, MINOR for lexicon/tuning
 BOUNDARY = {"START", "PERIOD", "EXCL", "QMARK"}   # a capital letter comes next
 NEG = -30.0          # "never": a logit this low is effectively probability 0
 PAIR_FLOOR = -4.0    # a listed pair is allowed even if the grammar forbids it
@@ -176,7 +176,7 @@ for word, info in words.items():
     if is_punct(word):
         add_token(word, word, "both")                 # output: no space before it
         continue
-    if word != word.lower():                          # always capitalized: I, Tiny
+    if word != word.lower():                          # always capitalized: I, LittleBaby
         add_token(SP + word, word, "both")
         continue
     add_token(SP + word, word, "lower")
@@ -334,7 +334,7 @@ w.add_name(f"{BASENAME} v{VERSION} {size_label}")
 w.add_basename(BASENAME)
 w.add_version(f"v{VERSION}")
 w.add_size_label(size_label)
-w.add_description("Hand-written word model: weights calculated from tiny_english.txt, no training.")
+w.add_description("Hand-written word model: weights calculated from littlebaby_english.txt, no training.")
 w.add_file_type(gguf.LlamaFileType.MOSTLY_F16)
 w.add_vocab_size(V)
 w.add_context_length(2048)

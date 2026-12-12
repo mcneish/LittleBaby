@@ -11,6 +11,7 @@ It runs in your favorite program built on llama.cpp. It mostly says cute nonsens
 * v2.1 (624K params): it now knows its name is LittleBaby
 * v3.0 (624K params): adds a third head that remembers who the sentence is about, so "the cats always" is followed by "like" and not "likes", maintaining number agreement
 * v4.0 (624K params): verbs now know what kind of word fits after them, so you eat food and listen to music
+* v5.0 (6.9M params): twice the words, a second layer, answers yes/no questions, ends questions with "?", reuses your words in its reply ("Do you like music?" -> "I like music."), and knows you drink drinks and ride vehicles
 
 
 To rebuild:

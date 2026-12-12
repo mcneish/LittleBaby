@@ -342,6 +342,306 @@ sound sounds sounded sounding
 taste tastes tasted tasting
 smell smells smelled smelling
 
+# ------------------------------------------------------------ v5.0 vocabulary
+# Added in v5.0: about 1,000 more everyday words, same rules as above.
+
+@class INTERJ
+@topic greet
+hooray yay oops ouch hmm aww goodbye bye alright yep nope
+
+@class MODAL
+shall
+
+@class PREP
+across along between beside toward against during since until except
+
+@class SUB
+although unless
+
+@class ADV_DEG
+extremely totally completely truly
+
+@class ADV_FREQ
+finally probably maybe almost actually rarely
+
+@class ADV_END
+inside upstairs downstairs everywhere somewhere yesterday forever already
+instead online abroad ahead quickly slowly carefully gently happily quietly
+loudly
+
+@class ADJ
+early late young modern ancient strange weird normal usual main dear simple
+@topic feelings
+cheerful grumpy nervous jealous thankful grateful hopeful patient polite rude
+honest mean surprised confused upset relaxed playful
+@topic nature
+foggy stormy icy chilly freezing muddy sandy rocky shiny sparkly peaceful natural
+@topic food
+salty bitter crunchy creamy cheesy chewy frozen ripe raw sticky crispy
+@topic play
+colorful musical magical fancy famous exciting boring scary spooky
+@topic body
+thirsty sore itchy fit
+@topic home
+messy neat comfy empty full broken heavy round square flat
+@topic school
+correct wrong tricky
+@topic work
+free cheap expensive successful
+@topic animals
+furry hairy tame
+@topic travel
+far distant foreign local
+@topic tech
+electric automatic
+
+@class NOUN_SG
+@topic animals
+goat donkey camel giraffe zebra kangaroo koala panda penguin parrot eagle hawk
+crow pigeon swan goose deer moose squirrel hamster bat shark octopus crab
+lobster seal otter beaver hedgehog lizard dinosaur dragon unicorn spider ant
+worm snail beetle ladybug caterpillar bunny pony calf lamb cub nest tail
+feather paw
+@topic food
+pancake waffle muffin donut cupcake biscuit cracker pretzel noodle dumpling
+taco burrito omelet steak sausage pickle onion pepper cucumber pumpkin peach
+pear plum cherry grape melon watermelon pineapple mango coconut avocado lime
+peanut almond lollipop sundae smoothie milkshake bowl spoon fork knife bottle
+jar oven fridge picnic feast recipe
+@topic home
+blanket pillow carpet curtain mirror shelf drawer closet bathroom bedroom
+shower bath towel toothbrush sink roof wall floor basement attic yard fence
+porch gate couch bucket broom candle vase backpack umbrella wallet basket
+hammer ladder rug cushion
+@topic people
+aunt uncle cousin grandmother grandfather daughter son husband wife parent
+teenager adult toddler classmate roommate stranger guest hero king queen
+prince princess pirate wizard knight chef farmer nurse pilot driver artist
+singer dancer player captain officer firefighter scientist author
+@topic nature
+island desert valley cave volcano waterfall pond stream field meadow jungle
+seed root branch bush mushroom rainbow puddle wave shell pebble stone sunset
+sunrise planet comet galaxy universe horizon
+@topic school
+notebook eraser ruler crayon marker chalkboard classroom alphabet letter
+number sentence page chapter dictionary quiz grade exam puzzle principal
+lunchbox
+@topic work
+factory shop store market bank farm restaurant cafe hospital email report
+schedule deadline salary customer client contract tool uniform career
+interview
+@topic travel
+airport station harbor boat ship rocket truck taxi subway scooter helicopter
+suitcase passport tent cabin castle museum zoo playground mall tower highway
+corner vacation
+@topic time
+second date calendar season spring summer autumn winter lunchtime bedtime
+dawn midnight decade century
+@topic body
+shoulder knee elbow finger thumb toe tooth tongue lip chin neck stomach skin
+bone muscle cheek forehead ankle wrist
+@topic play
+doll balloon skateboard sled swing slide trampoline marble violin trumpet
+flute concert theater cartoon comic poem joke riddle camera hobby race goal
+trophy medal
+@topic tech
+laptop tablet printer battery charger website password button speaker
+headphone microphone television radio satellite gadget
+
+@class NOUN_PL
+@topic animals
+goats donkeys camels giraffes zebras kangaroos koalas pandas penguins parrots
+eagles crows pigeons swans geese squirrels hamsters bats sharks crabs seals
+otters lizards dinosaurs dragons unicorns spiders ants worms snails beetles
+ladybugs bunnies ponies lambs feathers
+@topic food
+pancakes waffles muffins donuts cupcakes crackers noodles dumplings tacos
+onions peppers cucumbers pumpkins peaches pears cherries grapes melons mangoes
+peanuts nuts berries lollipops
+@topic home
+blankets pillows curtains mirrors shelves towels walls stairs candles
+umbrellas baskets
+@topic people
+aunts uncles cousins sons daughters adults babies kings queens pirates
+wizards knights farmers nurses pilots artists singers dancers players heroes
+scientists strangers guests classmates
+@topic nature
+islands caves fields waves shells stones rocks planets seeds leaves branches
+mushrooms rainbows
+@topic school
+notebooks crayons markers letters numbers pages puzzles
+@topic work
+shops stores tools jobs
+@topic travel
+boats ships trucks rockets suitcases tents castles
+@topic time
+seasons holidays
+@topic body
+fingers toes teeth knees shoulders lips
+@topic play
+dolls balloons marbles poems jokes cartoons concerts races medals
+@topic tech
+laptops tablets batteries buttons headphones cameras
+
+@class NOUN_MASS
+@topic food
+honey butter jam yogurt cereal pasta salt sugar flour popcorn lemonade soda
+broccoli spinach meat toast gum
+@topic play
+soccer football basketball baseball tennis chess hockey golf magic jazz
+poetry
+@topic nature
+wind fog thunder ice mud dirt sunlight nature
+@topic school
+history english spanish paper information knowledge
+@topic work
+business electricity
+@topic home
+furniture laundry soap
+@topic feelings
+happiness joy peace fear hope courage kindness friendship
+@topic tech
+wifi software data
+@topic body
+hair blood
+@topic travel
+traffic
+
+@verbs VT
+@topic food
+bake bakes baked baking
+chew chews chewed chewing
+boil boils boiled boiling
+fry fries fried frying
+peel peels peeled peeling
+slice slices sliced slicing
+mix mixes mixed mixing
+serve serves served serving
+pour pours poured pouring
+order orders ordered ordering
+@topic play
+kick kicks kicked kicking
+bounce bounces bounced bouncing
+climb climbs climbed climbing
+color colors colored coloring
+collect collects collected collecting
+wrap wraps wrapped wrapping
+@topic animals
+chase chases chased chasing
+@topic home
+wash washes washed washing
+fold folds folded folding
+sweep sweeps swept sweeping
+lock locks locked locking
+close closes closed closing
+fill fills filled filling
+@topic nature
+plant plants planted planting
+protect protects protected protecting
+@topic school
+teach teaches taught teaching
+count counts counted counting
+spell spells spelled spelling
+solve solves solved solving
+explain explains explained explaining
+understand understands understood understanding
+@topic people
+kiss kisses kissed kissing
+invite invites invited inviting
+follow follows followed following
+trust trusts trusted trusting
+greet greets greeted greeting
+join joins joined joining
+hold holds held holding
+tickle tickles tickled tickling
+@topic work
+sell sells sold selling
+pay pays paid paying
+earn earns earned earning
+send sends sent sending
+deliver delivers delivered delivering
+@topic travel
+drive drives drove driving
+ride rides rode riding
+pack packs packed packing
+explore explores explored exploring
+reach reaches reached reaching
+@topic tech
+type types typed typing
+download downloads downloaded downloading
+charge charges charged charging
+print prints printed printing
+click clicks clicked clicking
+@topic body
+touch touches touched touching
+brush brushes brushed brushing
+wear wears wore wearing
+hurt hurts hurt hurting
+@topic feelings
+adore adores adored adoring
+prefer prefers preferred preferring
+@topic none
+keep keeps kept keeping
+lose loses lost losing
+choose chooses chose choosing
+move moves moved moving
+push pushes pushed pushing
+pull pulls pulled pulling
+check checks checked checking
+save saves saved saving
+show shows showed showing
+change changes changed changing
+drop drops dropped dropping
+break breaks broke breaking
+cut cuts cut cutting
+hide hides hid hiding
+borrow borrows borrowed borrowing
+
+@verbs VI
+@topic play
+skate skates skated skating
+surf surfs surfed surfing
+cheer cheers cheered cheering
+@topic travel
+hike hikes hiked hiking
+sail sails sailed sailing
+return returns returned returning
+@topic nature
+bloom blooms bloomed blooming
+snow snows snowed snowing
+melt melts melted melting
+blow blows blew blowing
+freeze freezes froze freezing
+@topic animals
+bark barks barked barking
+meow meows meowed meowing
+purr purrs purred purring
+crawl crawls crawled crawling
+hop hops hopped hopping
+@topic home
+nap naps napped napping
+relax relaxes relaxed relaxing
+snore snores snored snoring
+@topic feelings
+giggle giggles giggled giggling
+shout shouts shouted shouting
+worry worries worried worrying
+dream dreams dreamed dreaming
+@topic school
+practice practices practiced practicing
+@topic people
+speak speaks spoke speaking
+@topic none
+happen happens happened happening
+begin begins began beginning
+stop stops stopped stopping
+hurry hurries hurried hurrying
+agree agrees agreed agreeing
+
+@verbs VL
+@topic feelings
+turn turns turned turning
+
 # ------------------------------------------------------------ punctuation
 @class COMMA
 ,
@@ -382,7 +682,7 @@ PRON_3S: V_3S 3, V_PAST 2, BE_IS 3, BE_WAS 1, MODAL 2, ADV_FREQ 0.6, PERIOD 0.6
 PRON_OBJ: PERIOD 4, EXCL 1, QMARK 0.5, COMMA 0.5, CONJ 1, PREP 1, TO 0.5, ADV_END 1
 BE_AM BE_ARE BE_IS BE_WAS BE_WERE: ADJ 4, ADV_DEG 2, DET_A 1.5, DET_AN 0.5, DET 1, NOT 1, V_ING 2, PREP 1, ADV_END 0.5, ADV_FREQ 0.5, NAME 0.2
 MODAL: V_BASE 6, NOT 1, ADV_FREQ 0.5
-DO_Q: PRON_PL 3, PRON_I 1, PRON_3S 1, NOT 2, DET 0.5
+DO_Q: PRON_PL 3, PRON_I 1, PRON_3S 1, NOT 0.3, DET 0.5
 NOT: V_BASE 3, ADJ 2, DET_A 0.5, V_ING 1, ADV_DEG 0.5, PREP 0.3
 TO: V_BASE 6, DET 1.5, PRON_OBJ 0.5, NOUN_MASS 0.4, NOUN_PL 0.3
 PREP: DET 5, DET_A 1.5, DET_AN 0.4, DET_PL 1, PRON_OBJ 1.5, NOUN_PL 1, NOUN_MASS 1.2
@@ -402,7 +702,7 @@ UNKNOWN: PERIOD 2, COMMA 1, EXCL 0.5, QMARK 0.5, CONJ 1, PREP 1, V_3S 1, BE_IS 1
 thank you 7
 thanks for 2
 of course 1.5
-a lot 4
+a lot 1.5
 lot of 3
 how are 3
 are you 2
@@ -426,9 +726,9 @@ going to 3
 try to 2
 like to 1
 love to 1
-do not 3
-does not 3
-did not 3
+do not 1.5
+does not 1.5
+did not 1.5
 my name 2
 name is 5
 is LittleBaby 1
@@ -480,3 +780,72 @@ fix: tech home
 seem become sound: feelings
 say: greet
 laugh smile cry think: -
+ride: travel play
+wear: home
+climb: nature play
+pack: travel home
+hold: -
+protect: people animals nature
+collect: play nature
+speak: school people
+practice: play school
+turn: play feelings
+send: people tech
+
+# ------------------------------------------------------------ meaning features (v5.0)
+# What things ARE, so verbs can ask for the right kind of thing ("kick" a thing,
+# "drink" a drink). Each noun gets its topic's default properties, plus any lists
+# it appears in below. Plurals inherit from their singular (cats -> cat).
+@defaults
+animals: alive animal
+food: food
+people: alive person
+home: thing
+nature: place
+school: thing
+work: place
+travel: place
+time: time
+body: body
+play: thing
+tech: thing device
+feelings: feeling
+
+@features
+drink: water milk juice tea coffee soup lemonade soda smoothie milkshake
+vehicle: car bus train plane bike boat ship rocket truck taxi subway scooter helicopter
+sound: music song jazz concert radio guitar piano drum violin trumpet flute speaker headphone
+text: book story word letter page poem sentence chapter dictionary notebook email report comic joke riddle answer question homework recipe schedule contract alphabet
+activity: game party soccer football basketball baseball tennis chess hockey golf race dance concert movie cartoon picnic feast trip vacation lesson class test quiz exam meeting interview math science history art fun magic project birthday holiday weekend
+place: hill mountain wall stairs tower ladder fence roof bridge castle cave river lake ocean desert field farm playground street road store restaurant hospital airport station tent forest island house home room kitchen garden bathroom bedroom basement attic yard porch school office library classroom park beach city town world zoo museum
+plant: tree flower leaf seed root branch bush mushroom grass
+weather: rain snow wind fog thunder ice weather sunshine storm cloud rainbow
+thing: rock stone pebble shell sand map ticket passport suitcase tool uniform money bowl spoon fork knife bottle jar oven fridge doll balloon toy ball kite skateboard marble trophy medal camera sun moon star planet comet guitar piano drum violin trumpet flute
+person: teacher student principal classmate boss customer client doctor
+clothes: shoes clothes uniform
+
+# Which properties a verb's object needs ("verb ...: properties").
+@needs
+eat bake cook chew boil fry peel slice mix serve order taste: food
+drink pour: drink
+kick throw catch bounce hold carry bring pick drop push pull hide wrap fold fill wash clean fix break buy sell keep lose find borrow collect give take share check save move send deliver: thing
+read write spell print: text
+listen hear sing: sound
+play win finish start practice: activity sound
+watch: activity animal person
+feed chase: animal
+tickle hug kiss invite meet call help greet follow trust thank teach tell ask miss: person
+visit: place person
+explore reach: place
+drive: vehicle
+ride: vehicle animal
+wear: clothes
+brush: body animal
+touch: thing body animal
+plant grow: plant
+protect: alive place
+learn study know understand explain solve: activity text
+use charge download type click: device
+build: thing place
+climb: place plant
+open close lock: thing place

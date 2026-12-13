@@ -46,7 +46,7 @@ import numpy as np
 import gguf
 
 SRC = "littlebaby_english.txt"
-BASENAME, VERSION = "LittleBaby", "5.0"   # bump MAJOR for new network design, MINOR for lexicon/tuning
+BASENAME, VERSION = "LittleBaby", "6.0"   # bump MAJOR for new network design, MINOR for lexicon/tuning
 BOUNDARY = {"START", "PERIOD", "EXCL", "QMARK"}   # a capital letter comes next
 NEG = -30.0          # "never": a logit this low is effectively probability 0
 PAIR_FLOOR = -4.0    # a listed pair is allowed even if the grammar forbids it
@@ -89,10 +89,10 @@ QMARK_BONUS = 3.0        # "?" boost when the sentence opened like a question
 QMARK_OFFSET = 1.0       # "?" damping when it didn't
 FULLSTOP_DAMP = 2.5      # "." and "!" damping when it did
 REPLY_GAIN = 0.2
-YES_NO_BONUS = 3.5       # "Yes"/"No" boost at the start of a reply to a yes/no question
-WH_BONUS = 1.5           # "I"/"My"/"It" boost at the start of a reply to a what/how question
+YES_NO_BONUS = 6.0       # "Yes"/"No" boost at the start of a reply to a yes/no question
+WH_BONUS = 2.5           # "I"/"My"/"It" boost at the start of a reply to a what/how question
 YES_NO_WORDS = {"yes", "no", "yeah", "sure", "nope", "yep", "okay"}
-WH_REPLY_WORDS = {"I", "my", "it"}
+WH_REPLY_WORDS = {"I"}
 N_HEAD_MIN = 10          # heads in use per layer; hidden size is at least 64 per head
 
 # Word fingerprints: a fixed 32-number code per content word, computed from its
@@ -117,10 +117,28 @@ TURN_GAIN = 0.2
 USER_GAIN = 0.2
 CUE_GAIN = 0.2
 CUE_NATS = 5.0           # log-units boost for the user's own verb/noun in the right slot
-VERB_SLOT_DAMP = 3.0     # in that verb slot, push "am"/"was"/"can"... down by this much
+SUBJ_GAIN = 0.2
+SUBJ_NATS = 2.5          # A: verbs whose subject requirement fits the sentence's subject
+PRED_GAIN = 0.2
+PRED_NATS = 3.0          # B: after "is/am/are", adjectives that can describe the subject
+PRED_NOUN_NATS = 1.5     #    ...and nouns of the same kind ("the dog is an animal")
+ADJ_NATS = 2.5           # B: right after an adjective, nouns it can describe
+OUTPUT_SCALE = 1.4       # every final score x1.4: a built-in lower temperature, so the
+                         # intended word (already on top) wins more often over the long tail
+CAT_NATS = 2.5           # nouns of the same kind as the user's noun ("What color...?" -> blue)
+ADJ_DAMP = 1.0           #    ...and nouns it can't, down (keeps total noun odds about level)
+KIND_NATS = {"greet_start": 7, "bye_start": 9, "bye_end": 6, "thanks_start": 8, "thanks_you": 6,
+             "thanks_are": 8, "iam_start": 5, "iam_I": 6, "feel_good": 4, "who_am": 7,
+             "name_start": 6, "wh_like": 6,
+             "reply_end": 3.5, "your_start": 7, "the_start": 6, "compliment": 3, "stmt_is": 5, "bye_punct": 4,
+             "sorry_am": 7, "hooray_start": 6}   # C/D: everyday replies (log-units)
+VERB_SLOT_DAMP = 4.0     # in that verb slot, push "am"/"was"/"can"... down by this much
 OBJECT_END_NATS = 3.0    # after a noun that completes a verb's sentence, prefer "." / "!"
 OBJECT_END_VERB_DAMP = 3.0   # ...and push verbs down there
 YES_THEN_I_NATS = 3.0    # after "Yes!" / "Okay." in a reply, prefer going on with "I"
+SAID_NATS = 8.0          # layer-2 head 5: push down words already said anywhere in this reply
+NEG_DO_NATS = 8.0        # after "No!": "I" -> "do" -> "not" -> the user's verb
+NEG_NOT_NATS = 3.0
 NEED_NATS = 3.5          # log-units boost for nouns having a property the verb needs
 IRREGULAR_PLURALS = {"mice": "mouse", "geese": "goose", "teeth": "tooth", "feet": "foot",
                      "children": "child", "people": "person", "leaves": "leaf", "shelves": "shelf"}
@@ -135,7 +153,9 @@ NUMBER_STATE_NATS = 3.0  # how hard verbs are pushed to agree (log units)
 # ------------------------------------------------------------------ parse
 def parse(path):
     topics, entries, aliases, grammar, pairs, wants, verb_base = [], [], {}, {}, {}, {}, {}
-    defaults, features, needs = {}, defaultdict(set), {}
+    defaults, features, needs, requests = {}, defaultdict(set), {}, set()
+    more = {"subjects": {}, "describe_defaults": {}, "describes": {}, "feeling_good": [],
+            "sad_words": [], "glad_words": [], "compliments": []}
     section, cls, topic, verb_kind = None, None, None, None
 
     def weighted(spec):
@@ -167,8 +187,13 @@ def parse(path):
             section = "pairs"
         elif line.startswith("@wants"):
             section = "wants"
-        elif line.startswith(("@defaults", "@features", "@needs")):
+        elif line.startswith(("@defaults", "@features", "@needs", "@subjects",
+                              "@describe_defaults", "@describes")):
             section = line[1:]
+        elif line.startswith(("@feeling_good", "@sad_words", "@glad_words", "@compliments")):
+            more[line[1:].split(":")[0]] = line.split(":", 1)[1].split()
+        elif line.startswith("@requests"):
+            requests.update(line.split(":", 1)[1].split())
         elif section == "class":
             for tok in line.split():
                 m = re.fullmatch(r"(.+?)(\^)?(?:\*([\d.]+))?", tok)
@@ -201,10 +226,16 @@ def parse(path):
             else:
                 for verb in lhs.split():
                     needs[verb] = rhs.split()
-    return topics, entries, aliases, grammar, pairs, wants, verb_base, defaults, features, needs
+        elif section in ("subjects", "describe_defaults", "describes"):
+            lhs, rhs = line.split(":")
+            for key in lhs.split():
+                more[section][key] = [f for f in rhs.split() if f != "-"]
+    return topics, entries, aliases, grammar, pairs, wants, verb_base, defaults, features, needs, requests, more
 
 
-topics, entries, aliases, grammar, pairs, wants, verb_base, defaults, features, needs = parse(SRC)
+topics, entries, aliases, grammar, pairs, wants, verb_base, defaults, features, needs, requests, more = parse(SRC)
+for verb in requests:     # "tell me about...": a request verb is marked through its needs
+    needs[verb] = needs.get(verb, []) + ["request"]
 
 
 def expand(targets, depth=0):
@@ -264,9 +295,43 @@ def noun_features(word):
     listed = features.get(word, set()) | features.get(singular(word), set())
     return listed or set(defaults.get(words[word]["topic"], []))
 
-SEM = sorted({f for fs in features.values() for f in fs} | {f for fs in defaults.values() for f in fs})
+PERSON_PRONOUNS = {"I", "you", "we", "they", "he", "she", "everyone"}
+
+def subject_props(word):
+    """What a word is, when it's a subject: a noun's properties, or person for I/you/we..."""
+    if word in PERSON_PRONOUNS or "NAME" in words[word]["classes"]:
+        return {"alive", "person"}
+    return noun_features(word)
+
+def describes(word):
+    """What an adjective can describe ([] = anything)."""
+    if "ADJ" not in words[word]["classes"]:
+        return []
+    if word in more["describes"]:
+        return more["describes"][word]
+    return more["describe_defaults"].get(words[word]["topic"], [])
+
+def subject_needs(word):
+    """What a verb's subject should be (None = anything); default: something alive."""
+    base = verb_base.get(word)
+    if base is None:
+        return None
+    return more["subjects"].get(base, ["alive"]) or None
+
+for key in more["describes"]:
+    assert key in words and "ADJ" in words[key]["classes"], f"@describes: not an adjective: {key}"
+for key in more["subjects"]:
+    assert key in verb_base, f"@subjects: unknown verb: {key}"
+for lst in ("feeling_good", "sad_words", "glad_words", "compliments"):
+    for key in more[lst]:
+        assert key in words, f"@{lst}: unknown word: {key}"
+
+SEM = sorted({f for fs in features.values() for f in fs} | {f for fs in defaults.values() for f in fs}
+             | ({"request"} if requests else set()))
 for word in features:
     assert word in words, f"@features lists an unknown word: {word}"
+for fs in list(more["subjects"].values()) + list(more["describes"].values()) + list(more["describe_defaults"].values()):
+    assert all(f in SEM for f in fs), f"unknown property in {fs}"
 for verb, fs in needs.items():
     assert verb in verb_base, f"@needs lists an unknown verb: {verb}"
     assert all(f in SEM for f in fs), f"@needs uses an unknown property: {fs}"
@@ -344,7 +409,13 @@ dims = ["CONST"] + [f"class:{c}" for c in input_classes] + [f"pair:{p}" for p in
      + ["role:user", "role:other", "in_user"] \
      + [f"user_verb:{n}" for n in range(FP)] + ["user_verb_found"] \
      + [f"user_noun:{n}" for n in range(FP)] + ["user_noun_found"] + [f"cue:{n}" for n in range(FP)] \
-     + ["verb_slot", "prev_interj", "object_done", "after_interj"]
+     + ["verb_slot", "prev_interj", "object_done", "after_interj"] \
+     + [f"said:{n}" for n in range(FP)] + ["neg_state", "neg_do", "neg_not", "neg_adj"] \
+     + [f"prop:{f}" for f in SEM] + ["prop:-"] + [f"subj_prop:{f}" for f in SEM] + ["subj_present"] \
+     + [f"pred_prop:{f}" for f in SEM] + ["pred_present"] \
+     + ["k_greet", "k_how", "k_thanks", "k_bye", "k_name", "k_who"] + list(KIND_NATS) \
+     + [f"uncopy:{n}" for n in range(FP)] + ["adj_end", "after_be"] \
+     + ["val:sad", "val:glad", "k_my", "k_sad", "k_glad"] + [f"user_noun_prop:{f}" for f in SEM]
 D = 64 * max(math.ceil(len(dims) / 64), N_HEAD_MIN)
 N_HEAD = D // 64
 ix = {name: i for i, name in enumerate(dims)}
@@ -366,7 +437,7 @@ for base, ts in wants.items():
     assert base in verb_base, f"@wants names an unknown verb: {base}"
     assert all(t in topics for t in ts), f"@wants names an unknown topic: {ts}"
 
-N_ONES = 8    # every embedding row has length sqrt(8): eight unit-length features
+N_ONES = 9    # every embedding row has length sqrt(9): nine unit-length features
 
 def fingerprint(word):
     """Fixed +-1/sqrt(FP) code from the word's spelling (case-insensitive)."""
@@ -392,8 +463,19 @@ for i, t in enumerate(tokens):
         E[i, ix["fp:0"]:ix["fp:0"] + FP] = fingerprint(t["word"])
     else:
         E[i, ix["fp:-"]] = 1.0
-    need = needs.get(verb_base.get(t["word"]), []) if t["word"] else []
-    if need:                                  # what this verb's object should be (unit length)
+    props = sorted(subject_props(t["word"])) if t["word"] else []
+    if props:                                 # what this word is, if it's the subject
+        for f in props:
+            E[i, ix[f"prop:{f}"]] = 1.0 / math.sqrt(len(props))
+    elif t["word"] in more["sad_words"]:     # how the user feels (adjectives have no props)
+        E[i, ix["val:sad"]] = 1.0
+    elif t["word"] in more["glad_words"]:
+        E[i, ix["val:glad"]] = 1.0
+    else:
+        E[i, ix["prop:-"]] = 1.0
+    need = (needs.get(verb_base[t["word"]], []) if t["word"] in verb_base else describes(t["word"])) \
+        if t["word"] else []
+    if need:                                  # what this verb's object / adjective's noun should be
         for f in need:
             E[i, ix[f"needs:{f}"]] = 1.0 / math.sqrt(len(need))
     else:
@@ -479,6 +561,62 @@ for i, t in enumerate(tokens):          # react to the question signals
     if t["mode"] in ("cap", "both") and t["word"] in WH_REPLY_WORDS:
         W[i, ix["reply_wh"]] = WH_BONUS / REPLY_GAIN
 
+def unit_vec(fs):
+    return {f: 1.0 / math.sqrt(len(fs)) for f in fs}
+
+KIND_TOKENS = {
+    "greet_start": [(w, ("cap", "both")) for w in ("hello", "hi")],
+    "bye_start": [(w, ("cap", "both")) for w in ("bye", "goodbye")],
+    "thanks_start": [("you", ("cap", "both"))], "thanks_you": [("are", ("lower", "both"))],
+    "thanks_are": [("welcome", ("lower", "both"))], "iam_start": [("I", ("cap", "both"))],
+    "iam_I": [("am", ("lower", "both"))],
+    "feel_good": [(w, ("lower", "both")) for w in more["feeling_good"]],
+    "who_am": [("LittleBaby", ("cap", "both", "lower"))], "name_start": [("my", ("cap", "both"))],
+    "wh_like": [("like", ("lower", "both"))],
+    "your_start": [("your", ("cap", "both"))], "the_start": [("the", ("cap", "both"))],
+    "compliment": [(w, ("lower", "both")) for w in more["compliments"]],
+    "sorry_am": [("sorry", ("lower", "both"))],
+    "hooray_start": [(w, ("cap", "both")) for w in ("hooray", "yay")],
+    "stmt_is": [(w, ("lower", "both")) for w in ("is", "are")],
+    "bye_punct": [(w, ("lower", "both")) for w in ("!", ".")],
+}
+for i, t in enumerate(tokens):          # A, B, C, D reactions
+    if t["mode"] == "end":
+        W[i, ix["bye_end"]] = KIND_NATS["bye_end"] / CUE_GAIN
+        W[i, ix["reply_end"]] = KIND_NATS["reply_end"] / CUE_GAIN
+    if not t["word"] or not t["mode"]:
+        continue
+    w, classes = t["word"], words[t["word"]]["classes"]
+    sn = subject_needs(w)                    # A: does the subject fit this verb?
+    if sn:
+        for f, v in unit_vec(sn).items():
+            W[i, ix[f"subj_prop:{f}"]] = SUBJ_NATS / 0.85 * v / SUBJ_GAIN
+    elif w in verb_base or any(c.startswith(("BE_", "MODAL", "DO_Q")) for c in classes):
+        W[i, ix["subj_present"]] = SUBJ_NATS / SUBJ_GAIN       # verbs that take any subject
+    if "ADJ" in classes:                      # B: after "be", can it describe the subject?
+        d = describes(w)
+        if d:
+            for f, v in unit_vec(d).items():
+                W[i, ix[f"pred_prop:{f}"]] = PRED_NATS / 0.85 * v / PRED_GAIN
+        else:
+            W[i, ix["pred_present"]] = PRED_NATS / PRED_GAIN
+    nf = noun_features(w)
+    if nf:
+        for f, v in unit_vec(sorted(nf)).items():
+            W[i, ix[f"pred_prop:{f}"]] = PRED_NOUN_NATS / 0.85 * v / PRED_GAIN
+            W[i, ix[f"needs:{f}"]] = ADJ_NATS / 0.85 * v      # right after an adjective/verb
+            W[i, ix[f"user_noun_prop:{f}"]] = CAT_NATS / 0.85 * v / USER_GAIN   # same kind as theirs
+    if any(c.startswith("NOUN_") for c in classes):    # ...and nouns that don't fit, down
+        for f in SEM:
+            if f not in nf:
+                W[i, ix[f"needs:{f}"]] -= ADJ_DAMP
+        W[i, ix["adj_end"]] = -3.0 / CUE_GAIN
+    if "PERIOD" in classes or "EXCL" in classes:
+        W[i, ix["adj_end"]] = 4.0 / CUE_GAIN
+    for dim, toks in KIND_TOKENS.items():
+        if any(w == tw and t["mode"] in modes for tw, modes in toks):
+            W[i, ix[dim]] = KIND_NATS[dim] / CUE_GAIN
+
 for i, t in enumerate(tokens):          # react to what the most recent verb needs
     if t["word"] and t["mode"]:
         for f in noun_features(t["word"]):
@@ -490,6 +628,8 @@ for i, t in enumerate(tokens):          # react to layer 2's cue (the user's ver
         # so their cue is larger by the same amount: the user's verb nets +CUE_NATS
         boost = CUE_NATS + (VERB_SLOT_DAMP if t["word"] in verb_base else 0.0)
         W[i, ix["cue:0"]:ix["cue:0"] + FP] = boost / CUE_GAIN * fingerprint(t["word"])
+        if t["word"] not in verb_base:      # the what/who copy cancellation is for nouns only
+            W[i, ix["uncopy:0"]:ix["uncopy:0"] + FP] = CUE_NATS / CUE_GAIN * fingerprint(t["word"])
 
 for i, t in enumerate(tokens):          # in the user-verb slot, "am"/"was"/"can" step aside
     if t["word"] and t["mode"] and (t["word"] in verb_base or
@@ -497,12 +637,24 @@ for i, t in enumerate(tokens):          # in the user-verb slot, "am"/"was"/"can
         W[i, ix["verb_slot"]] = -VERB_SLOT_DAMP / CUE_GAIN   # every verb steps aside...
 
 for i, t in enumerate(tokens):          # react to "object done" and "after Yes!"
-    if t["text"] in (SP + ".", SP + "!"):
+    if t["mode"] and t["word"] and ("PERIOD" in words[t["word"]]["classes"] or "EXCL" in words[t["word"]]["classes"]):
         W[i, ix["object_done"]] = OBJECT_END_NATS / CUE_GAIN
     if t["word"] and t["mode"] and t["word"] in verb_base:
         W[i, ix["object_done"]] = -OBJECT_END_VERB_DAMP / CUE_GAIN
     if t["word"] == "I" and t["mode"] in ("cap", "both"):
         W[i, ix["after_interj"]] = YES_THEN_I_NATS / CUE_GAIN
+
+for i, t in enumerate(tokens):          # react to "said in this reply" and negative mode
+    if t["word"] and t["mode"] and has_fingerprint(t["word"]):
+        W[i, ix["said:0"]:ix["said:0"] + FP] = -SAID_NATS / MEMORY_GAIN * fingerprint(t["word"])
+    if t["word"] == "do" and t["mode"] in ("lower", "both"):
+        W[i, ix["neg_do"]] = NEG_DO_NATS / CUE_GAIN
+    elif t["word"] and t["mode"] and any(c.startswith(("BE_", "MODAL")) for c in words[t["word"]]["classes"]):
+        W[i, ix["neg_do"]] = -3.0 / CUE_GAIN        # "No! I am..." steps aside for "I do not"
+    if t["word"] and t["mode"] and "ADJ" in words[t["word"]]["classes"]:
+        W[i, ix["neg_adj"]] = -4.0 / CUE_GAIN
+    if t["word"] == "not" and t["mode"] in ("lower", "both"):
+        W[i, ix["neg_not"]] = NEG_NOT_NATS / CUE_GAIN
 
 for i, t in enumerate(tokens):          # react to heads 8 and 9 (word memory)
     if t["word"] and t["mode"] and has_fingerprint(t["word"]):
@@ -578,6 +730,15 @@ Wo[ix["number_state"], H3] = NUMBER_STATE_GAIN
 for j, tname in enumerate(topics):      # head 3 also carries the subject's topic
     Wv[H3 + 1 + j, ix[f"topic:{tname}"]] = 1.0
     Wo[ix[f"subject:{tname}"], H3 + 1 + j] = SUBJECT_GAIN
+for j, f in enumerate(SEM):             # ...what the subject is (A)
+    Wv[H3 + 1 + K + j, ix[f"prop:{f}"]] = 1.0
+    Wo[ix[f"subj_prop:{f}"], H3 + 1 + K + j] = SUBJ_GAIN
+SUBJ_PRESENT_SLOT = H3 + 1 + K + len(SEM)
+for c in input_classes:                 # ...and whether there is one
+    if c in SINGULAR or c in PLURAL:
+        Wv[SUBJ_PRESENT_SLOT, ix[f"class:{c}"]] = 1.0
+Wo[ix["subj_present"], SUBJ_PRESENT_SLOT] = SUBJ_GAIN
+assert SUBJ_PRESENT_SLOT < H3 + 64, "head 3 is out of value slots"
 
 # Head 4 (rows 192..255): most recent sentence-start word or sentence end.
 # A sentence-start word that opens a question ("What", "Do", "Are") -> 1.
@@ -642,7 +803,7 @@ Wo[ix["in_user"], H10] = TURN_GAIN
 # Feed-forward layer: one unit per topic computes "verb is be" AND "subject is
 # about this topic". SwiGLU multiplies silu(gate) by up: the gate is sharply on
 # only when the be-signal is present, and up carries the subject's topic.
-N_FF = 112
+N_FF = 160
 Fg = np.zeros((N_FF, D), np.float32); Fu = np.zeros((N_FF, D), np.float32)
 Fd = np.zeros((D, N_FF), np.float32)
 for j, tname in enumerate(topics):
@@ -650,6 +811,26 @@ for j, tname in enumerate(topics):
     Fg[j, ix["CONST"]] = -FFN_GATE / 2
     Fu[j, ix[f"subject:{tname}"]] = 1.0 / SUBJECT_GAIN
     Fd[ix[f"predicate:{tname}"], j] = PREDICATE_GAIN / (FFN_GATE / 2)
+# B: one unit per property: "verb is be" AND "the subject has this property".
+PRED_UNITS = K + 2
+for n, (src, dst) in enumerate([(f"subj_prop:{f}", f"pred_prop:{f}") for f in SEM]
+                               + [("subj_present", "pred_present")]):
+    j = PRED_UNITS + n
+    Fg[j, ix["be_state"]] = FFN_GATE / BE_GAIN
+    Fg[j, ix["CONST"]] = -FFN_GATE / 2
+    Fu[j, ix[src]] = 1.0 / SUBJ_GAIN
+    Fd[ix[dst], j] = PRED_GAIN / (FFN_GATE / 2)
+assert PRED_UNITS + len(SEM) + 1 <= N_FF
+# A applies only before the sentence has its verb: once head 2 says "has a verb",
+# these units write the exact negative of the subject signal (same slots, so the
+# predicate units above, which read the pre-FFN values, are unaffected).
+FIT_UNITS = PRED_UNITS + len(SEM) + 1
+for n, d in enumerate([f"subj_prop:{f}" for f in SEM] + ["subj_present"]):
+    j = FIT_UNITS + n
+    Fg[j, ix["verb_state"]] = FFN_GATE / 2 / VERB_STATE_GAIN
+    Fu[j, ix[d]] = 1.0
+    Fd[ix[d], j] = -1.0 / (FFN_GATE / 2)
+assert FIT_UNITS + len(SEM) + 1 <= N_FF
 # Two more units, used as AND/NOT gates (a threshold inside silu, up fixed at 1):
 #   yes/no reply: previous token starts the reply AND last ended in "?" AND had a
 #                 helper verb AND NOT a question word
@@ -684,6 +865,16 @@ def user_word_head(h, kind_dims, out_prefix):
         Wk2[h + SLOT, ix[d]] = half_base / math.sqrt(2)
     Wk2[h + 2 * RECENCY_PAIR, ix["in_user"]] = half_rec / math.sqrt(2) / TURN_GAIN
     Wk2[h + SLOT, ix["in_user"]] = half_base / math.sqrt(2) / TURN_GAIN
+    Wk2[h + 2 * RECENCY_PAIR, ix["role:user"]] = half_rec / math.sqrt(2)   # each user turn starts
+    Wk2[h + SLOT, ix["role:user"]] = half_base / math.sqrt(2)              # fresh (value 0)
+    if out_prefix == "user_noun":                    # what kind of thing the user's noun is
+        for k, f in enumerate(SEM):
+            Wv2[h + FP + 1 + k, ix[f"prop:{f}"]] = 1.0
+            Wo2[ix[f"user_noun_prop:{f}"], h + FP + 1 + k] = USER_GAIN
+        assert FP + 1 + len(SEM) < 64
+    if out_prefix == "user_verb" and requests:   # "tell"/"show"... aren't the verb to echo
+        Wk2[h + 2 * RECENCY_PAIR, ix["needs:request"]] = -4 * half_rec / math.sqrt(2)
+        Wk2[h + SLOT, ix["needs:request"]] = -4 * half_base / math.sqrt(2)
     for n in range(FP):                              # carry the word's fingerprint
         Wv2[h + n, ix[f"fp:{n}"]] = 1.0
         Wo2[ix[f"{out_prefix}:{n}"], h + n] = USER_GAIN
@@ -728,6 +919,7 @@ j = 2 * FP + 1
 for d in NOUNS:
     Fg2[j, ix[d]] = FFN_GATE
 Fg2[j, ix["verb_state"]] = FFN_GATE / VERB_STATE_GAIN
+Fg2[j, ix["question_state"]] = -2 * FFN_GATE / QUESTION_GAIN   # not inside a question
 Fg2[j, ix["in_user"]] = -2 * FFN_GATE / TURN_GAIN
 Fg2[j, ix["CONST"]] = -1.5 * FFN_GATE
 Fu2[j, ix["CONST"]] = 1.0
@@ -745,9 +937,10 @@ for d, sign in [("CONST", 1.0)] + [(d, -1.0) for d in PUNCT]:
     Wk2[H2_3 + 2 * RECENCY_PAIR, ix[d]] = sign * recency
     Wk2[H2_3 + SLOT, ix[d]] = sign * base
 Wv2[H2_3, ix["class:INTERJ"]] = 1.0
+Wv2[H2_3, ix["pair:no"]] = 1.0          # "no" is filed as a determiner first, but "No." is an answer
 Wo2[ix["prev_interj"], H2_3] = CUE_GAIN
 j = 2 * FP + 2
-for d in ("class:PERIOD", "class:EXCL"):
+for d in ("class:PERIOD", "class:EXCL", "class:COMMA"):
     Fg2[j, ix[d]] = FFN_GATE
 Fg2[j, ix["prev_interj"]] = FFN_GATE / CUE_GAIN
 Fg2[j, ix["in_user"]] = -2 * FFN_GATE / TURN_GAIN
@@ -763,8 +956,171 @@ for n in range(FP):
     Fg2[j, ix["in_user"]] = -2 * FFN_GATE / TURN_GAIN
     Fg2[j, ix["CONST"]] = -0.5 * FFN_GATE
     Fu2[j, ix[f"convo:{n}"]] = 1.0
-    Fd2[ix[f"cue:{n}"], j] = -(COPY_NATS / CUE_NATS) * (CUE_GAIN / MEMORY_GAIN) / (FFN_GATE / 2)
+    Fd2[ix[f"uncopy:{n}"], j] = -(COPY_NATS / CUE_NATS) * (CUE_GAIN / MEMORY_GAIN) / (FFN_GATE / 2)
 assert 3 * FP + 3 <= N_FF
+
+# Fix: whole-sentence repeats. Layer-2 head 5 (rows 256..319) averages the
+# fingerprints of every word said so far in the reply, ignoring position (the
+# reply start is also a target, with no code, so it's never empty).
+H2_5 = 256
+Wq2[H2_5 + SLOT, ix["CONST"]] = ATTN_FOCUS
+for d, wgt in (("CONST", 1.0), ("fp:-", -1.0), ("class:START", 1.0), ("in_user", -2.0 / TURN_GAIN)):
+    Wk2[H2_5 + SLOT, ix[d]] = wgt * ATTN_FOCUS
+for n in range(FP):
+    Wv2[H2_5 + n, ix[f"fp:{n}"]] = 1.0
+    Wo2[ix[f"said:{n}"], H2_5 + n] = MEMORY_GAIN
+
+# Fix: "No! I like music." Layer-2 head 4 (rows 192..255): most recent of
+# "no"/"nope" or a turn start; 1 if it was "no"/"nope". So after "No" the rest of
+# the reply is in negative mode.
+H2_4 = 192
+NEG_WORDS = ["pair:no", "pair:nope"]
+Wq2[H2_4 + 2 * RECENCY_PAIR + 1, ix["CONST"]] = recency
+Wq2[H2_4 + SLOT, ix["CONST"]] = base
+for d in NEG_WORDS + ["class:START"]:
+    Wk2[H2_4 + 2 * RECENCY_PAIR, ix[d]] = recency
+    Wk2[H2_4 + SLOT, ix[d]] = base
+for d in NEG_WORDS:
+    Wv2[H2_4, ix[d]] = 1.0
+Wo2[ix["neg_state"], H2_4] = CUE_GAIN
+
+# In negative mode the verb cue moves from "I _" to "I do not _".
+for j in list(range(FP)) + [2 * FP]:           # existing verb-cue units and verb-slot unit
+    Fg2[j, ix["neg_state"]] = -2 * FFN_GATE / CUE_GAIN
+j0 = 3 * FP + 3
+def neg_gate(j, leads, need_found=True):
+    for d in leads:
+        Fg2[j, ix[d]] = FFN_GATE
+    Fg2[j, ix["neg_state"]] = FFN_GATE / CUE_GAIN
+    Fg2[j, ix["in_user"]] = -2 * FFN_GATE / TURN_GAIN
+    if need_found:
+        Fg2[j, ix["user_verb_found"]] = FFN_GATE / USER_GAIN
+    Fg2[j, ix["CONST"]] = (-2.5 if need_found else -1.5) * FFN_GATE
+for n in range(FP):                            # "not" + user verb found -> cue that verb
+    neg_gate(j0 + n, ["class:NOT"])
+    Fu2[j0 + n, ix[f"user_verb:{n}"]] = 1.0 / USER_GAIN
+    Fd2[ix[f"cue:{n}"], j0 + n] = CUE_GAIN / (FFN_GATE / 2)
+neg_gate(j0 + FP, ["class:NOT"])               # ...and the other verbs step aside there
+Fu2[j0 + FP, ix["CONST"]] = 1.0
+Fd2[ix["verb_slot"], j0 + FP] = CUE_GAIN / (FFN_GATE / 2)
+Fd2[ix["neg_adj"], j0 + FP] = CUE_GAIN / (FFN_GATE / 2)   # "I do not ___" wants a verb, not "happy"
+neg_gate(j0 + FP + 1, SUBJECTS)                # "I" -> "do"
+Fu2[j0 + FP + 1, ix["CONST"]] = 1.0
+Fd2[ix["neg_do"], j0 + FP + 1] = CUE_GAIN / (FFN_GATE / 2)
+neg_gate(j0 + FP + 2, ["class:DO_Q", "class:BE_AM"], need_found=False)   # "do"/"am" -> "not"
+Fu2[j0 + FP + 2, ix["CONST"]] = 1.0                                        # ("I am not happy.")
+Fd2[ix["neg_not"], j0 + FP + 2] = 2.5 * CUE_GAIN / (FFN_GATE / 2)   # must beat the copied "happy"
+Fd2[ix["neg_adj"], j0 + FP + 2] = 1.5 * CUE_GAIN / (FFN_GATE / 2)   # ...which waits until after "not"
+assert j0 + FP + 3 <= N_FF
+
+# C/D: layer-2 head 6 (rows 320..383) finds the most recent "kind" word in the
+# conversation (hi/how/thanks/bye/name/who), reset by the user's turn start.
+H2_6 = 320
+KIND_WORDS = {"k_greet": ["hi", "hello", "hey", "morning"], "k_how": ["how", "okay"],
+              "k_thanks": ["thank", "thanks"], "k_bye": ["bye", "goodbye", "night"],
+              "k_name": ["name"], "k_who": ["who"]}
+Wq2[H2_6 + 2 * RECENCY_PAIR + 1, ix["CONST"]] = recency
+Wq2[H2_6 + SLOT, ix["CONST"]] = base
+for d in [f"pair:{w}" for ws in KIND_WORDS.values() for w in ws] + ["role:user"]:
+    Wk2[H2_6 + 2 * RECENCY_PAIR, ix[d]] = recency / 2     # half: it's a kind word (or turn start)
+    Wk2[H2_6 + SLOT, ix[d]] = base / 2
+Wk2[H2_6 + 2 * RECENCY_PAIR, ix["in_user"]] = recency / 2 / TURN_GAIN   # half: the user said it
+Wk2[H2_6 + SLOT, ix["in_user"]] = base / 2 / TURN_GAIN
+for slot, (kind, ws) in enumerate(KIND_WORDS.items()):
+    for w in ws:
+        Wv2[H2_6 + slot, ix[f"pair:{w}"]] = 1.0
+    Wo2[ix[kind], H2_6 + slot] = CUE_GAIN
+
+def reply_unit(j, leads, kinds, out, extra=(), threshold=1.5):
+    """Layer-2 gate: one of `leads` AND one of `kinds` AND in the reply (+ extras)."""
+    for d in leads:
+        Fg2[j, ix[d]] = FFN_GATE
+    for k in kinds:
+        Fg2[j, ix[k]] = FFN_GATE / CUE_GAIN
+    for d, wgt in extra:
+        Fg2[j, ix[d]] = wgt * FFN_GATE
+    Fg2[j, ix["in_user"]] = -2 * FFN_GATE / TURN_GAIN
+    Fg2[j, ix["CONST"]] = -threshold * FFN_GATE
+    Fu2[j, ix["CONST"]] = 1.0
+    Fd2[ix[out], j] = CUE_GAIN / (FFN_GATE / 2)
+
+START, ENDS2 = ["class:START"], ["class:PERIOD", "class:EXCL"]
+LINKING = [f"class:{c}" for c in input_classes if c.startswith("VL_")]
+no_verb = [("user_verb_found", -2 / USER_GAIN)]
+k0 = j0 + FP + 3
+for n, args in enumerate([
+        (START, ["k_greet"], "greet_start"),
+        (START, ["k_bye"], "bye_start"),
+        (ENDS2 + ["class:COMMA"], ["k_bye"], "bye_end"),
+        (START, ["k_thanks"], "thanks_start"),
+        (["class:PRON_PL"], ["k_thanks"], "thanks_you"),
+        (["class:BE_ARE"], ["k_thanks"], "thanks_are"),
+        (START, ["k_how", "k_who"], "iam_start"),
+        (["class:PRON_I"], ["k_how", "k_who", "k_greet"], "iam_I", no_verb),
+        (["class:BE_AM"] + LINKING, ["k_how", "k_greet"], "feel_good"),
+        (["class:BE_AM"], ["k_who"], "who_am"),
+        (START, ["k_name"], "name_start")]):
+    reply_unit(k0 + n, *args)
+# D: what-question with no verb of its own ("What is your favorite food?"):
+# "I" -> "like", unless it's about a name, "who", or "how".
+reply_unit(k0 + 11, ["class:PRON_I"], [], "wh_like",
+           extra=[("last_wh", 1 / QUESTION_GAIN)] + no_verb
+                 + [(k, -2 / CUE_GAIN) for k in ("k_name", "k_who", "k_how")])
+# Layer-2 head 7 (rows 384..447): most recent word that isn't an adjective or
+# degree adverb; at an adjective that's the word before it ("is very happy" -> is).
+H2_7 = 384
+Wq2[H2_7 + 2 * RECENCY_PAIR + 1, ix["CONST"]] = recency
+Wq2[H2_7 + SLOT, ix["CONST"]] = base
+for d, sign in (("CONST", 1.0), ("class:ADJ", -1.0), ("class:ADV_DEG", -1.0)):
+    Wk2[H2_7 + 2 * RECENCY_PAIR, ix[d]] = sign * recency
+    Wk2[H2_7 + SLOT, ix[d]] = sign * base
+for c in input_classes:
+    if c.startswith(("BE_", "VL_")):
+        Wv2[H2_7, ix[f"class:{c}"]] = 1.0
+Wo2[ix["after_be"], H2_7] = CUE_GAIN
+# "Your weather is snowy." ends there instead of "is snowy cloud" (predicate adjective)
+reply_unit(k0 + 13, ["class:ADJ"], ["after_be"], "adj_end")
+# "How are you?" -> "I am good." ends there instead of "I am good work."
+reply_unit(k0 + 12, ["class:ADJ"], ["k_how", "k_greet", "k_who", "k_thanks"], "adj_end")
+# Layer-2 head 8 (rows 448..511): in the user's latest turn, did they say "my",
+# a sad word, or a happy word? (most recent of these; each turn starts fresh)
+H2_8 = 448
+Wq2[H2_8 + 2 * RECENCY_PAIR + 1, ix["CONST"]] = recency
+Wq2[H2_8 + SLOT, ix["CONST"]] = base
+for d in ("pair:my", "val:sad", "val:glad", "role:user"):
+    Wk2[H2_8 + 2 * RECENCY_PAIR, ix[d]] = recency / 2
+    Wk2[H2_8 + SLOT, ix[d]] = base / 2
+Wk2[H2_8 + 2 * RECENCY_PAIR, ix["in_user"]] = recency / 2 / TURN_GAIN
+Wk2[H2_8 + SLOT, ix["in_user"]] = base / 2 / TURN_GAIN
+for slot, (src_d, dst) in enumerate((("pair:my", "k_my"), ("val:sad", "k_sad"), ("val:glad", "k_glad"))):
+    Wv2[H2_8 + slot, ix[src_d]] = 1.0
+    Wo2[ix[dst], H2_8 + slot] = CUE_GAIN
+
+ALL_KINDS = ["k_greet", "k_how", "k_thanks", "k_bye", "k_name", "k_who", "k_sad", "k_glad"]
+statement = [("last_qmark", -2 / QUESTION_GAIN), ("user_noun_found", 1 / USER_GAIN)] \
+            + [(k, -2 / CUE_GAIN) for k in ALL_KINDS]
+more_units = [
+    # 1: a reply sentence just ended (not right after "Yes!"/"Oh!") -> end the reply
+    (ENDS2 + ["class:QMARK"], [], "reply_end", [("prev_interj", -2 / CUE_GAIN)], 0.5),
+    # 2: statements: "My cat is sleeping." -> "Your cat is cute!"; else "The pizza is yummy!"
+    (START, ["k_my"], "your_start", statement, 2.5),
+    (START, [], "the_start", statement + [("k_my", -2 / CUE_GAIN)], 1.5),
+    (["class:BE_IS", "class:BE_ARE"], [], "compliment", statement, 1.5),
+    #    ...after "Your dog" (a noun, no verb yet) -> "is"
+    (NOUNS, [], "stmt_is", statement + [("verb_state", -1 / VERB_STATE_GAIN)], 2.5),
+    # "Bye" -> "Bye!" (then the reply ends) rather than "Bye, I ..."
+    (["class:INTERJ"], ["k_bye"], "bye_punct", (), 1.5),
+    # 2: feelings: "I am sad today." -> "I am sorry."; "I am so happy!" -> "Hooray! I am happy."
+    (START, ["k_glad"], "hooray_start", (), 1.5),
+    (["class:BE_AM"], ["k_sad"], "sorry_am", (), 1.5),
+    (START, ["k_sad"], "iam_start", (), 1.5),
+    (["class:PRON_I"], ["k_sad", "k_glad"], "iam_I", no_verb, 1.5),
+    (["class:BE_AM"], ["k_glad"], "feel_good", (), 1.5),
+    (["class:ADJ"], ["k_sad", "k_glad"], "adj_end", (), 1.5),
+]
+for n, (leads, kinds, out_d, extra, thr) in enumerate(more_units):
+    reply_unit(k0 + 14 + n, leads, kinds, out_d, extra, thr)
+assert k0 + 14 + len(more_units) <= N_FF, (k0 + 14 + len(more_units), N_FF)
 
 tensors = {
     "token_embd.weight": E,
@@ -783,7 +1139,7 @@ tensors = {
     "blk.1.ffn_up.weight": Fu2,
     "blk.1.ffn_down.weight": Fd2,
     "output_norm.weight": norm.copy(),
-    "output.weight": W,
+    "output.weight": W * OUTPUT_SCALE,
 }
 
 

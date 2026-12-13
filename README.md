@@ -12,6 +12,7 @@ It runs in your favorite program built on llama.cpp. It mostly says cute nonsens
 * v3.0 (624K params): adds a third head that remembers who the sentence is about, so "the cats always" is followed by "like" and not "likes", maintaining number agreement
 * v4.0 (624K params): verbs now know what kind of word fits after them, so you eat food and listen to music
 * v5.0 (6.9M params): twice the words, a second layer, answers yes/no questions, ends questions with "?", reuses your words in its reply ("Do you like music?" -> "I like music."), and knows you drink drinks and ride vehicles
+* v6.0 (7.1M params): handles everyday chat ("Hi!" -> "Hi. I am good.", "Thank you!" -> "You are welcome!", "Who are you?" -> "I am LittleBaby."), reacts to what you tell it ("I am sad today." -> "I am sorry.", "My cat is sleeping." -> "Your cat is cute."), says "No. I do not like music." instead of "No, I like music.", knows who can do what (cats purr, rain falls) and what adjectives fit, stops after one good sentence, and stops repeating itself
 
 
 To rebuild:

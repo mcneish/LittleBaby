@@ -101,7 +101,7 @@ today*2 now*2 here there together again later outside tomorrow tonight soon away
 good*4 great*2 nice*2 new old big*2 small*2 little long short fun*2 best favorite
 important special different same real right last whole
 @topic feelings
-happy*3 sad glad tired hungry sleepy angry scared brave calm excited bored lonely
+happy*3 sad glad tired hungry sleepy angry scared brave calm excited bored lonely fine welcome
 proud kind friendly gentle shy curious silly funny lucky sorry worried
 @topic nature
 hot cold warm cool sunny rainy windy cloudy snowy wet dry bright dark wild green
@@ -196,11 +196,18 @@ computers phones robots machines
 @topic self
 models
 
+@class NOUN_SG
+@topic play
+color
+@class NOUN_PL
+@topic play
+colors
 @class NOUN_MASS
 @topic food
 water*2 food*2 milk juice tea coffee bread rice soup cheese chocolate candy fruit
 breakfast lunch dinner
 @topic play
+red blue green yellow pink purple black white brown
 music*2 art fun
 @topic school
 homework math science
@@ -654,7 +661,7 @@ turn turns turned turning
 
 # ------------------------------------------------------------ grammar
 # How a sentence starts (used at the start of a reply and after . ! ?)
-@alias SENT: INTERJ 2, PRON_I 4, PRON_PL 2, PRON_3S 1.5, DET 2, DET_A 0.6, DET_SG 1, DET_PL 0.8, NOUN_MASS 0.4, NOUN_PL 0.4, WH 0.8, DO_Q 0.5, SUB 0.3, BE_ARE 0.2, NAME 0.3
+@alias SENT: INTERJ 1, PRON_I 4, PRON_PL 2, PRON_3S 1.5, DET 2, DET_A 0.6, DET_SG 1, DET_PL 0.8, NOUN_MASS 0.4, NOUN_PL 0.4, WH 0.8, DO_Q 0.5, SUB 0.3, BE_ARE 0.05, NAME 0.3
 @alias V_BASE: VT_BASE 2, VI_BASE 1.5, VL_BASE 0.5
 @alias V_3S: VT_3S 2, VI_3S 1.5, VL_3S 0.5
 @alias V_PAST: VT_PAST 2, VI_PAST 1.5, VL_PAST 0.5
@@ -700,6 +707,17 @@ UNKNOWN: PERIOD 2, COMMA 1, EXCL 0.5, QMARK 0.5, CONJ 1, PREP 1, V_3S 1, BE_IS 1
 # ------------------------------------------------------------ word pairs
 @pairs
 thank you 7
+no thanks 0.5
+nope sorry 0.3
+hi there 1
+hello there 1
+hey there 1
+bye bye 0.5
+goodbye friend 0.3
+morning sunshine 0.3
+night owl 0.2
+who is 1
+okay then 0.5
 thanks for 2
 of course 1.5
 a lot 1.5
@@ -812,6 +830,7 @@ tech: thing device
 feelings: feeling
 
 @features
+color: color colors red blue green yellow orange pink purple black white brown
 drink: water milk juice tea coffee soup lemonade soda smoothie milkshake
 vehicle: car bus train plane bike boat ship rocket truck taxi subway scooter helicopter
 sound: music song jazz concert radio guitar piano drum violin trumpet flute speaker headphone
@@ -849,3 +868,52 @@ use charge download type click: device
 build: thing place
 climb: place plant
 open close lock: thing place
+
+# Verbs the user uses to ASK for something ("tell me about...", "show me...").
+# LittleBaby doesn't echo these as if they were the topic ("I tell weather").
+@requests: tell show explain say thank
+
+# ------------------------------------------------------------ who can do what (v6.0)
+# Most verbs need a living subject (people and animals do things). These are the
+# exceptions: "verbs: properties" the subject should have, or "-" for anything.
+@subjects
+rain snow shine blow freeze melt: weather thing place
+bloom grow: plant alive
+bounce break fall: thing alive
+fly: alive vehicle
+move arrive return travel: alive vehicle
+work charge: alive device
+bark meow purr hop crawl: animal
+smell taste look sound seem become happen change stop start: -
+
+# What adjectives can describe. Defaults by topic, then exceptions. Adjectives
+# with no topic and no entry can describe anything.
+@describe_defaults
+feelings: alive
+body: alive
+animals: animal
+food: food drink
+nature: weather place time thing plant
+home: thing place
+school: text activity thing
+work: person
+travel: place person
+tech: device thing vehicle
+
+@describes
+cold hot warm cool freezing icy chilly: weather place time thing food drink body
+beautiful quiet wild: -
+cute fluffy furry hairy: animal thing
+tiny huge: -
+clever smart: person
+cheap expensive free: thing food activity
+ready digital: -
+
+# The obvious replies to everyday messages: "How are you?" -> "I am ___"
+@feeling_good: happy good great fine glad cheerful calm
+
+# How the user feels, for replying to "I am sad today." / "I am so happy!"
+@sad_words: sad tired angry scared lonely bored sick worried upset grumpy nervous sore
+@glad_words: happy glad excited cheerful proud lucky
+# Nice things to say back about the user's things ("Your dog is cute!")
+@compliments: cute great nice fun cool beautiful yummy awesome amazing wonderful fluffy delicious tasty special
